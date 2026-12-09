@@ -206,7 +206,7 @@ export function PWAInstallButton({
         <button
           type="button"
           onClick={handleInstallClick}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1B5E3A] bg-[#EFF6F1] hover:bg-[#E1EFE5] border border-[#CBE0D1] rounded-lg transition-colors whitespace-nowrap shrink-0"
+          className={`${isInstallable ? 'hidden lg:inline-flex' : 'inline-flex'} items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1B5E3A] bg-[#EFF6F1] hover:bg-[#E1EFE5] border border-[#CBE0D1] rounded-lg transition-colors whitespace-nowrap shrink-0`}
         >
           <Download className="w-3.5 h-3.5 shrink-0" />
           <span>{isIOS ? 'Pasang di iOS' : 'Pasang Aplikasi'}</span>
@@ -224,15 +224,14 @@ export function PWAInstallButton({
 }
 
 /**
- * Non-sticky, dismissible mobile install card shown cleanly at the top of the mobile workspace
- * when BenihLab is not yet installed in standalone mode.
+ * Dismissible mobile banner shown when the browser offers the install prompt.
  */
 export function MobilePWAInstallBanner({
   onInstalled,
 }: {
   onInstalled?: () => void;
 }) {
-  const { isInstallable, isInstalled, isIOS, isInIframe, install } = usePWAInstall();
+  const { isInstallable, isInstalled, install } = usePWAInstall();
   const [dismissed, setDismissed] = useState(() => {
     try {
       return window.localStorage.getItem(DISMISS_STORAGE_KEY) === '1';
@@ -240,9 +239,7 @@ export function MobilePWAInstallBanner({
       return false;
     }
   });
-  const [showGuide, setShowGuide] = useState(false);
-
-  if (isInstalled || dismissed) {
+  if (isInstalled || dismissed || !isInstallable) {
     return null;
   }
 
@@ -256,57 +253,42 @@ export function MobilePWAInstallBanner({
   };
 
   const handleAction = async () => {
-    if (isInstallable) {
-      const accepted = await install();
-      if (accepted && onInstalled) {
-        onInstalled();
-      }
-      return;
+    const accepted = await install();
+    if (accepted && onInstalled) {
+      onInstalled();
     }
-    setShowGuide(true);
   };
 
   return (
-    <>
-      <div className="lg:hidden mb-4 bg-white border border-[#CBE0D1] rounded-2xl p-3.5 flex items-center gap-3 no-print">
-        <div className="w-10 h-10 rounded-xl bg-[#EFF6F1] border border-[#CBE0D1] flex items-center justify-center shrink-0">
-          <Smartphone className="w-5 h-5 text-[#1B5E3A]" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-bold text-[#18221B] leading-snug">
-            Pasang BenihLab di Layar Utama
-          </p>
-          <p className="text-[11px] text-[#526357] mt-0.5 leading-snug">
-            {isInstallable
-              ? 'Buka lebih cepat & hemat kuota seperti aplikasi HP.'
-              : 'Gunakan layar penuh tanpa bilah browser saat di kebun.'}
-          </p>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={handleAction}
-            className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-white bg-[#1B5E3A] hover:bg-[#14472C] active:scale-95 rounded-xl transition-transform whitespace-nowrap"
-          >
-            {isInstallable ? 'Pasang' : 'Cara Pasang'}
-          </button>
-          <button
-            type="button"
-            onClick={handleDismiss}
-            className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[#526357] hover:text-[#18221B] rounded-lg"
-            aria-label="Tutup pemberitahuan pasang aplikasi"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <div className="lg:hidden mb-4 bg-white border border-[#CBE0D1] rounded-2xl p-3.5 flex items-center gap-3 no-print">
+      <div className="w-10 h-10 rounded-xl bg-[#EFF6F1] border border-[#CBE0D1] flex items-center justify-center shrink-0">
+        <Smartphone className="w-5 h-5 text-[#1B5E3A]" />
       </div>
-
-      <InstallGuideModal
-        isOpen={showGuide}
-        isIOS={isIOS}
-        isInIframe={isInIframe}
-        onClose={() => setShowGuide(false)}
-      />
-    </>
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-bold text-[#18221B] leading-snug">
+          Pasang BenihLab di Layar Utama
+        </p>
+        <p className="text-[11px] text-[#526357] mt-0.5 leading-snug">
+          Buka lebih cepat & hemat kuota seperti aplikasi HP.
+        </p>
+      </div>
+      <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={handleAction}
+          className="min-h-[38px] px-3 py-1.5 text-xs font-semibold text-white bg-[#1B5E3A] hover:bg-[#14472C] active:scale-95 rounded-xl transition-transform whitespace-nowrap"
+        >
+          Pasang
+        </button>
+        <button
+          type="button"
+          onClick={handleDismiss}
+          className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[#526357] hover:text-[#18221B] rounded-lg"
+          aria-label="Tutup pemberitahuan pasang aplikasi"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
   );
 }

@@ -32,6 +32,7 @@ export default defineConfig(() => {
           start_url: '/',
           scope: '/',
           lang: 'id',
+          related_applications: [{ platform: 'webapp', url: '/manifest.webmanifest' }],
           icons: [
             {
               src: '/pwa-192x192.png',

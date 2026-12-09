@@ -138,9 +138,7 @@ export function SignInScreen() {
                 <span>{signingIn ? 'Menghubungkan ke Google...' : 'Mulai dengan Akun Google'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
-              <div className="hidden lg:block">
-                <PWAInstallButton variant="compact" />
-              </div>
+              <PWAInstallButton variant="compact" />
             </div>
             <p className="text-xs text-[#526357]">
               Data proyek Anda tersimpan pribadi dan terenkripsi per akun di Cloud Firestore.

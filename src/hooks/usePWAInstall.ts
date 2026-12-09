@@ -1,16 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+interface PWANavigator extends Navigator {
+  standalone?: boolean;
+  getInstalledRelatedApps?: () => Promise<{ platform: string }[]>;
+}
+
 // Module-level singleton store so lazily mounted components (e.g. mobile bottom sheets)
 // never miss the early browser `beforeinstallprompt` event.
 let capturedPrompt: BeforeInstallPromptEvent | null = null;
 let capturedInstalled = false;
-let initialized = false;
 const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
 function notifyListeners() {
   for (const fn of listeners) {
@@ -18,12 +29,11 @@ function notifyListeners() {
   }
 }
 
-function detectStandalone(): boolean {
-  if (typeof window === 'undefined') return false;
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    (window.navigator as unknown as { standalone?: boolean }).standalone === true
-  );
+function markInstalled() {
+  if (capturedInstalled) return;
+  capturedInstalled = true;
+  capturedPrompt = null;
+  notifyListeners();
 }
 
 function detectIOS(): boolean {
@@ -44,65 +54,67 @@ function detectInIframe(): boolean {
   }
 }
 
-function ensureGlobalListeners() {
-  if (initialized || typeof window === 'undefined') return;
-  initialized = true;
-  capturedInstalled = detectStandalone();
+async function checkInstalledRelatedApps(navigator: PWANavigator) {
+  try {
+    const apps = await navigator.getInstalledRelatedApps?.();
+    if (apps?.some((app) => app.platform === 'webapp')) {
+      markInstalled();
+    }
+  } catch {
+    // The browser may restrict this check. The install events still work independently.
+  }
+}
+
+if (typeof window !== 'undefined') {
+  const navigator = window.navigator as PWANavigator;
+  const standalone = window.matchMedia('(display-mode: standalone)');
+  if (standalone.matches || navigator.standalone === true) {
+    markInstalled();
+  }
+  standalone.addEventListener('change', (event) => {
+    if (event.matches) markInstalled();
+  });
 
   window.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault();
+    if (capturedInstalled) return;
     capturedPrompt = e as BeforeInstallPromptEvent;
     notifyListeners();
   });
 
-  window.addEventListener('appinstalled', () => {
-    capturedInstalled = true;
-    capturedPrompt = null;
-    notifyListeners();
-  });
+  window.addEventListener('appinstalled', markInstalled);
+
+  if (!capturedInstalled && !detectInIframe() && navigator.getInstalledRelatedApps) {
+    void checkInstalledRelatedApps(navigator);
+    document.addEventListener('visibilitychange', () => {
+      if (!capturedInstalled && document.visibilityState === 'visible') {
+        void checkInstalledRelatedApps(navigator);
+      }
+    });
+  }
 }
 
-// Start listening immediately when module is imported
-ensureGlobalListeners();
-
-export function usePWAInstall() {
-  const [, setTick] = useState(0);
-  const [isIOS] = useState(() => detectIOS());
-  const [isInIframe] = useState(() => detectInIframe());
-
-  useEffect(() => {
-    ensureGlobalListeners();
-    const onChange = () => setTick((t) => t + 1);
-    listeners.add(onChange);
-    // Sync standalone status in case display-mode changed
-    const nextStandalone = detectStandalone();
-    if (nextStandalone !== capturedInstalled) {
-      capturedInstalled = nextStandalone;
-      onChange();
-    }
-    return () => {
-      listeners.delete(onChange);
-    };
-  }, []);
-
-  const install = async () => {
-    if (!capturedPrompt) return false;
-    await capturedPrompt.prompt();
-    const { outcome } = await capturedPrompt.userChoice;
+async function install() {
+  const prompt = capturedPrompt;
+  if (!prompt) return false;
+  capturedPrompt = null;
+  try {
+    await prompt.prompt();
+    const { outcome } = await prompt.userChoice;
     if (outcome === 'accepted') {
-      capturedInstalled = true;
-      capturedPrompt = null;
-      notifyListeners();
+      markInstalled();
       return true;
     }
     return false;
-  };
+  } catch {
+    return false;
+  } finally {
+    notifyListeners();
+  }
+}
 
-  return {
-    isInstallable: !!capturedPrompt,
-    isInstalled: capturedInstalled,
-    isIOS,
-    isInIframe,
-    install,
-  };
+export function usePWAInstall() {
+  const isInstalled = useSyncExternalStore(subscribe, () => capturedInstalled, () => false);
+  const isInstallable = useSyncExternalStore(subscribe, () => capturedPrompt !== null, () => false);
+  return { isInstalled, isInstallable, isIOS: detectIOS(), isInIframe: detectInIframe(), install };
 }
