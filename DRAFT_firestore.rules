@@ -1,0 +1,264 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && ownerId == request.auth.uid;
+    }
+
+    function projectPath(projectId) {
+      return /databases/$(database)/documents/projects/$(projectId);
+    }
+
+    function isParentProjectOwner(projectId) {
+      return exists(projectPath(projectId)) &&
+        get(projectPath(projectId)).data.ownerId == request.auth.uid;
+    }
+
+    function isParentProjectMutable(projectId) {
+      return exists(projectPath(projectId)) &&
+        get(projectPath(projectId)).data.ownerId == request.auth.uid &&
+        get(projectPath(projectId)).data.status != 'selesai';
+    }
+
+    // --- Validation Blueprints ---
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'type', 'status', 'commodityId', 'commodityName',
+          'landAreaSqm', 'landUnitDisplay', 'plantingDate', 'estimatedHarvestDays',
+          'plannedBudgetTotal', 'estimatedYieldKg', 'estimatedPricePerKg',
+          'yieldUnit', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'name', 'type', 'status', 'commodityId', 'commodityName',
+          'landAreaSqm', 'landUnitDisplay', 'plantingDate', 'estimatedHarvestDays',
+          'plannedBudgetTotal', 'estimatedYieldKg', 'estimatedPricePerKg',
+          'yieldUnit', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.type is string && data.type in ['pertanian', 'bisnis'] &&
+        data.status is string && data.status in ['perencanaan', 'berjalan', 'panen', 'selesai'] &&
+        data.commodityId is string && data.commodityId.size() <= 60 &&
+        data.commodityName is string && data.commodityName.size() <= 80 &&
+        data.landAreaSqm is number && data.landAreaSqm >= 0 && data.landAreaSqm <= 100000000 &&
+        data.landUnitDisplay is string && data.landUnitDisplay in ['m2', 'ha', 'rante'] &&
+        data.plantingDate is string && data.plantingDate.size() <= 10 &&
+        data.plantingDate.matches('^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.estimatedHarvestDays is number && data.estimatedHarvestDays >= 0 && data.estimatedHarvestDays <= 3650 &&
+        data.plannedBudgetTotal is number && data.plannedBudgetTotal >= 0 && data.plannedBudgetTotal <= 1000000000000 &&
+        data.estimatedYieldKg is number && data.estimatedYieldKg >= 0 && data.estimatedYieldKg <= 100000000 &&
+        data.estimatedPricePerKg is number && data.estimatedPricePerKg >= 0 && data.estimatedPricePerKg <= 1000000000 &&
+        data.yieldUnit is string && data.yieldUnit.size() >= 1 && data.yieldUnit.size() <= 24 &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBudgetItem(data, projectId) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'category', 'itemName', 'quantity',
+          'unit', 'unitPrice', 'plannedAmount', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'projectId', 'category', 'itemName', 'quantity',
+          'unit', 'unitPrice', 'plannedAmount', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.projectId) &&
+        data.projectId == projectId &&
+        data.category is string && data.category in [
+          'bibit', 'pupuk', 'pestisida', 'tenaga_kerja', 'lahan',
+          'peralatan', 'operasional', 'bahan_baku', 'pemasaran', 'lainnya'
+        ] &&
+        data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 120 &&
+        data.quantity is number && data.quantity >= 0 && data.quantity <= 100000000 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30 &&
+        data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 1000000000 &&
+        data.plannedAmount is number && data.plannedAmount >= 0 && data.plannedAmount <= 1000000000000 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, projectId) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'kind', 'category', 'title', 'date',
+          'quantity', 'unit', 'unitPrice', 'amount', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'projectId', 'kind', 'category', 'title', 'date',
+          'quantity', 'unit', 'unitPrice', 'amount', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.projectId) &&
+        data.projectId == projectId &&
+        data.kind is string && data.kind in ['pengeluaran', 'pemasukan'] &&
+        data.category is string && data.category in [
+          'bibit', 'pupuk', 'pestisida', 'tenaga_kerja', 'lahan',
+          'peralatan', 'operasional', 'bahan_baku', 'pemasaran',
+          'penjualan_panen', 'penjualan_produk', 'lainnya'
+        ] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.date is string && data.date.size() == 10 &&
+        data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.quantity is number && data.quantity >= 0 && data.quantity <= 100000000 &&
+        data.unit is string && data.unit.size() <= 30 &&
+        data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 1000000000 &&
+        data.amount is number && data.amount > 0 && data.amount <= 1000000000000 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection: projects ---
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(projectId) &&
+        isValidProject(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(projectId) &&
+        isValidProject(incoming()) &&
+        isOwner(existing().ownerId) &&
+        existing().status != 'selesai' &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Update project details, agronomy targets, or RAB total
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'type', 'commodityId', 'commodityName', 'landAreaSqm',
+            'landUnitDisplay', 'plantingDate', 'estimatedHarvestDays',
+            'plannedBudgetTotal', 'estimatedYieldKg', 'estimatedPricePerKg',
+            'yieldUnit', 'notes', 'updatedAt'
+          ]) ||
+          // Action: Transition project lifecycle status
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(projectId) &&
+        isOwner(existing().ownerId);
+
+      // --- Subcollection: budgetItems ---
+      match /budgetItems/{budgetItemId} {
+        allow get: if isSignedIn() &&
+          isValidId(projectId) &&
+          isValidId(budgetItemId) &&
+          isOwner(existing().ownerId) &&
+          isParentProjectOwner(projectId);
+
+        allow list: if isSignedIn() &&
+          existing().ownerId == request.auth.uid &&
+          isParentProjectOwner(projectId);
+
+        allow create: if isVerifiedUser() &&
+          isValidId(projectId) &&
+          isValidId(budgetItemId) &&
+          isValidBudgetItem(incoming(), projectId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isParentProjectMutable(projectId);
+
+        allow update: if isVerifiedUser() &&
+          isValidId(projectId) &&
+          isValidId(budgetItemId) &&
+          isValidBudgetItem(incoming(), projectId) &&
+          isOwner(existing().ownerId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'itemName', 'quantity', 'unit', 'unitPrice',
+            'plannedAmount', 'notes', 'updatedAt'
+          ]) &&
+          isParentProjectMutable(projectId);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(projectId) &&
+          isValidId(budgetItemId) &&
+          isOwner(existing().ownerId) &&
+          isParentProjectOwner(projectId);
+      }
+
+      // --- Subcollection: transactions ---
+      match /transactions/{transactionId} {
+        allow get: if isSignedIn() &&
+          isValidId(projectId) &&
+          isValidId(transactionId) &&
+          isOwner(existing().ownerId) &&
+          isParentProjectOwner(projectId);
+
+        allow list: if isSignedIn() &&
+          existing().ownerId == request.auth.uid &&
+          isParentProjectOwner(projectId);
+
+        allow create: if isVerifiedUser() &&
+          isValidId(projectId) &&
+          isValidId(transactionId) &&
+          isValidTransaction(incoming(), projectId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isParentProjectMutable(projectId);
+
+        allow update: if isVerifiedUser() &&
+          isValidId(projectId) &&
+          isValidId(transactionId) &&
+          isValidTransaction(incoming(), projectId) &&
+          isOwner(existing().ownerId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'kind', 'category', 'title', 'date', 'quantity', 'unit',
+            'unitPrice', 'amount', 'notes', 'updatedAt'
+          ]) &&
+          isParentProjectMutable(projectId);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(projectId) &&
+          isValidId(transactionId) &&
+          isOwner(existing().ownerId) &&
+          isParentProjectOwner(projectId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "TaniModal",
+  "description": "Aplikasi pencatatan modal keluar, kalkulator bibit dan pupuk otomatis, perbandingan anggaran vs realisasi, serta simulasi balik modal (BEP) untuk pertanian dan usaha.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

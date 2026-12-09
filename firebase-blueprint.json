@@ -1,0 +1,322 @@
+{
+  "entities": {
+    "Project": {
+      "title": "Project",
+      "description": "Proyek lahan pertanian, musim tanam, atau unit bisnis milik pengguna.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID pemilik proyek yang terautentikasi."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nama proyek atau lahan/musim tanam."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["pertanian", "bisnis"],
+          "description": "Jenis proyek: pertanian atau bisnis umum."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["perencanaan", "berjalan", "panen", "selesai"],
+          "description": "Status siklus proyek (selesai bersifat arsip final)."
+        },
+        "commodityId": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Identifier preset komoditas atau custom."
+        },
+        "commodityName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Nama komoditas pertanian atau kategori usaha."
+        },
+        "landAreaSqm": {
+          "type": "number",
+          "description": "Luas lahan dalam meter persegi (0 untuk bisnis non-lahan)."
+        },
+        "landUnitDisplay": {
+          "type": "string",
+          "enum": ["m2", "ha", "rante"],
+          "description": "Satuan tampilan luas lahan pilihan pengguna."
+        },
+        "plantingDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Tanggal mulai tanam atau mulai proyek (YYYY-MM-DD)."
+        },
+        "estimatedHarvestDays": {
+          "type": "number",
+          "description": "Estimasi hari sampai panen pertama atau target siklus."
+        },
+        "plannedBudgetTotal": {
+          "type": "number",
+          "description": "Total target anggaran modal (RAB) dalam Rupiah."
+        },
+        "estimatedYieldKg": {
+          "type": "number",
+          "description": "Prediksi total hasil panen (kg) atau volume penjualan (unit)."
+        },
+        "estimatedPricePerKg": {
+          "type": "number",
+          "description": "Estimasi harga jual per kg atau per unit dalam Rupiah."
+        },
+        "yieldUnit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Satuan hasil panen atau produk (mis. kg, ikat, unit)."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Catatan rencana lahan, strategi, atau lokasi."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembuatan proyek."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan terakhir proyek."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "type",
+        "status",
+        "commodityId",
+        "commodityName",
+        "landAreaSqm",
+        "landUnitDisplay",
+        "plantingDate",
+        "estimatedHarvestDays",
+        "plannedBudgetTotal",
+        "estimatedYieldKg",
+        "estimatedPricePerKg",
+        "yieldUnit",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BudgetItem": {
+      "title": "BudgetItem",
+      "description": "Pos rencana anggaran biaya (RAB) untuk suatu proyek.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID pemilik pos anggaran."
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID proyek induk."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "bibit",
+            "pupuk",
+            "pestisida",
+            "tenaga_kerja",
+            "lahan",
+            "peralatan",
+            "operasional",
+            "bahan_baku",
+            "pemasaran",
+            "lainnya"
+          ],
+          "description": "Kategori biaya modal."
+        },
+        "itemName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nama pos anggaran, misalnya Pupuk NPK Mutiara 16-16-16."
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Volume kebutuhan."
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Satuan volume (kg, batang, karung, HOK, paket)."
+        },
+        "unitPrice": {
+          "type": "number",
+          "description": "Harga satuan rencana dalam Rupiah."
+        },
+        "plannedAmount": {
+          "type": "number",
+          "description": "Subtotal anggaran rencana dalam Rupiah."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Catatan dosis atau spesifikasi."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembuatan."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan."
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "category",
+        "itemName",
+        "quantity",
+        "unit",
+        "unitPrice",
+        "plannedAmount",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Catatan transaksi modal keluar atau pemasukan/hasil panen riil pada suatu proyek.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID pemilik transaksi."
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID proyek induk."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["pengeluaran", "pemasukan"],
+          "description": "Jenis arus kas: pengeluaran modal atau pemasukan/penjualan panen."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "bibit",
+            "pupuk",
+            "pestisida",
+            "tenaga_kerja",
+            "lahan",
+            "peralatan",
+            "operasional",
+            "bahan_baku",
+            "pemasaran",
+            "penjualan_panen",
+            "penjualan_produk",
+            "lainnya"
+          ],
+          "description": "Kategori transaksi."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Judul transaksi atau keterangan singkat."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Tanggal transaksi (YYYY-MM-DD)."
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Jumlah unit atau berat panen."
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Satuan jumlah (kg, sak, batang, HOK, unit)."
+        },
+        "unitPrice": {
+          "type": "number",
+          "description": "Harga per satuan dalam Rupiah."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Nominal total transaksi dalam Rupiah (harus > 0)."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Catatan tambahan lapangan atau pembeli."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembuatan."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp pembaruan."
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "kind",
+        "category",
+        "title",
+        "date",
+        "quantity",
+        "unit",
+        "unitPrice",
+        "amount",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Koleksi proyek pertanian dan unit bisnis per pengguna."
+    },
+    "/projects/{projectId}/budgetItems/{budgetItemId}": {
+      "schema": { "$ref": "#/entities/BudgetItem" },
+      "description": "Subkoleksi pos rencana anggaran (RAB) milik proyek."
+    },
+    "/projects/{projectId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Subkoleksi catatan pengeluaran modal dan pemasukan/panen milik proyek."
+    }
+  }
+}
