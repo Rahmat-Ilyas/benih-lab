@@ -2,11 +2,14 @@ import { auth } from '../firebase';
 import type {
   BudgetCategory,
   Project,
-  TransactionCategory,
-  TransactionKind,
 } from '../types';
 import type { BepScenarioRow, CategoryVarianceRow } from './calculations';
-import { loadAiSettings, type AiCredentialStatuses, type AiProviderId } from './aiConfig';
+import { parseAuditTaskResult, parseReceiptTaskResult, prepareAuditTask, prepareReceiptTask, type ParseTransactionsResult, type ParsedReceiptTransaction, type StrategyAuditResult } from './aiTasks';
+export type { ParseTransactionsResult, ParsedReceiptTransaction, StrategyAuditResult } from './aiTasks';
+import { type AiCredentialStatuses, type AiProviderId } from './aiConfig';
+import { USE_BROWSER_AI, loadActiveAiSettings } from './aiMode';
+import { getUnlockedBrowserAiKey, requireBrowserAiAccount } from './browserAiCredentials';
+import { requestOpenRouter } from './openRouterBrowser';
 
 export interface AiConnectionTestResult {
   ok: boolean;
@@ -15,41 +18,6 @@ export interface AiConnectionTestResult {
   model: string;
   latencyMs: number;
   message: string;
-}
-
-export interface ParsedReceiptTransaction {
-  kind: TransactionKind;
-  category: TransactionCategory;
-  title: string;
-  date: string;
-  quantity: number;
-  unit: string;
-  unitPrice: number;
-  amount: number;
-  notes: string;
-}
-
-export interface ParseTransactionsResult {
-  summaryNote: string;
-  transactions: ParsedReceiptTransaction[];
-}
-
-export interface StrategyAuditResult {
-  statusKesehatan: 'sehat' | 'perlu_perhatian' | 'berisiko';
-  labelStatus: string;
-  ringkasanKondisi: string;
-  temuanRab: {
-    kategori: string;
-    catatan: string;
-    tingkat: 'aman' | 'waspada' | 'kritis';
-  }[];
-  rekomendasiStrategi: {
-    prioritas: 'Tinggi' | 'Sedang';
-    judul: string;
-    langkah: string;
-    dampak: string;
-  }[];
-  mitigasiHargaTurun: string;
 }
 
 async function getAuthHeaders(expectedUid?: string): Promise<Record<string, string>> {
@@ -122,6 +90,16 @@ export async function testAiConnection(params: {
   model: string;
   apiKey?: string;
 }, uid: string): Promise<AiConnectionTestResult> {
+  if (USE_BROWSER_AI) {
+    requireBrowserAiAccount(uid);
+    const apiKey = params.apiKey ?? await getUnlockedBrowserAiKey(uid);
+    const startedAt = performance.now();
+    await requestOpenRouter({ apiKey, model: params.model, userPrompt: 'Balas hanya dengan kata OK.', test: true });
+    return {
+      ok: true, provider: 'openrouter', providerLabel: 'OpenRouter', model: params.model,
+      latencyMs: Math.round(performance.now() - startedAt), message: `Terhubung ke OpenRouter (${params.model})`,
+    };
+  }
   const res = await safeAiFetch('/api/ai/test-connection', {
     provider: params.provider,
     model: params.model,
@@ -200,8 +178,8 @@ export async function parseReceiptWithAi(params: {
   project: Project;
   defaultDate: string;
 }): Promise<ParseTransactionsResult> {
-  const { provider, model } = loadAiSettings(auth.currentUser?.uid);
-  const res = await safeAiFetch('/api/ai/parse-transactions', {
+  const { provider, model } = loadActiveAiSettings(auth.currentUser?.uid);
+  const body = {
     provider,
     model,
     text: params.text ?? '',
@@ -211,7 +189,17 @@ export async function parseReceiptWithAi(params: {
     commodityName: params.project.commodityName,
     yieldUnit: params.project.yieldUnit,
     defaultDate: params.defaultDate,
-  });
+  };
+  if (USE_BROWSER_AI) {
+    const task = prepareReceiptTask(body);
+    const apiKey = await getUnlockedBrowserAiKey(requireBrowserAiAccount());
+    const response = await requestOpenRouter({
+      model, apiKey, systemPrompt: task.instruction, userPrompt: task.userPrompt,
+      imageBase64: task.imageBase64, imageMimeType: task.imageMimeType,
+    });
+    return parseReceiptTaskResult(response, task);
+  }
+  const res = await safeAiFetch('/api/ai/parse-transactions', body);
 
   const data = (await res.json().catch(() => ({}))) as {
     error?: string;
@@ -245,8 +233,8 @@ export async function runStrategyAuditWithAi(params: {
   varianceRows: CategoryVarianceRow[];
   scenarios: BepScenarioRow[];
 }): Promise<StrategyAuditResult> {
-  const { provider, model } = loadAiSettings(auth.currentUser?.uid);
-  const res = await safeAiFetch('/api/ai/strategy-audit', {
+  const { provider, model } = loadActiveAiSettings(auth.currentUser?.uid);
+  const body = {
     provider,
     model,
     projectName: params.project.name,
@@ -275,7 +263,14 @@ export async function runStrategyAuditWithAi(params: {
       statusLabel: r.statusLabel,
     })),
     scenarios: params.scenarios,
-  });
+  };
+  if (USE_BROWSER_AI) {
+    const task = prepareAuditTask(body);
+    const apiKey = await getUnlockedBrowserAiKey(requireBrowserAiAccount());
+    const response = await requestOpenRouter({ model, apiKey, systemPrompt: task.systemInstruction, userPrompt: task.userPrompt });
+    return parseAuditTaskResult(response);
+  }
+  const res = await safeAiFetch('/api/ai/strategy-audit', body);
 
   const data = (await res.json().catch(() => ({}))) as StrategyAuditResult & {
     error?: string;

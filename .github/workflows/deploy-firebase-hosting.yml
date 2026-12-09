@@ -41,6 +41,8 @@ jobs:
         run: npm run test:ai
 
       - name: Build production site
+        env:
+          VITE_AI_TRANSPORT: ${{ vars.BENIHLAB_AI_CLOUD_RUN_SERVICE != '' && 'server' || 'browser' }}
         run: npm run build
 
       - name: Route AI requests to Cloud Run

@@ -1,16 +1,29 @@
 # API key AI per akun
 
-Pengguna membuka **Pengaturan AI**, memilih penyedia dan model, lalu menempelkan API key miliknya. **Tes Koneksi** bisa memakai key yang sedang diketik atau key yang sudah tersimpan. **Simpan Pengaturan** menyimpan key baru jika kolomnya terisi. Pengguna dapat mengganti atau menghapus key tiap penyedia. Pindai nota dan audit BEP memerlukan key tersimpan untuk penyedia yang aktif.
+## Firebase Hosting gratis
 
-API key mengikuti akun Firebase dan disimpan terenkripsi dengan AES-256-GCM dalam database Firestore yang dipakai BenihLab. Hanya backend yang menggunakan kredensial layanan Google Cloud untuk membaca dan menulisnya. Status di web hanya berisi waktu penyimpanan per penyedia. Pilihan model dan penyedia tersimpan per akun pada browser yang dipakai.
+Build standar menggunakan OpenRouter dari browser. Pengguna membuka **Pengaturan AI**, menempelkan key pribadi, memilih model dan membuat kata sandi khusus. **Tes Koneksi** dapat memakai key yang sedang diketik. **Simpan API Key** mengenkripsi key dengan AES-256-GCM dan menyimpannya di Firestore. Kunci enkripsi diturunkan dari kata sandi menggunakan PBKDF2 dengan garam acak. Kata sandi dan key yang terbuka hanya berada di memori halaman.
 
-## Pengembangan lokal
+Setelah refresh atau saat membuka BenihLab di perangkat lain, masuk ke akun Firebase yang sama dan pilih **Buka Kunci** di Pengaturan AI. Pengguna yang lupa kata sandi dapat menyimpan ulang API key dengan kata sandi baru. Firestore mengizinkan akses dokumen terenkripsi hanya untuk pemilik akun yang terverifikasi. OpenRouter memproses permintaan AI memakai kuota atau kredit akun pemilik API key.
+
+Publikasikan aturan Firestore dan build frontend secara bersamaan saat mengaktifkan mode ini:
+
+```sh
+npm run build
+firebase deploy --only firestore:rules,hosting:benih-lab
+```
+
+`npm run dev` menjalankan frontend dalam mode browser yang sama. Pengembangan lokal membutuhkan akses ke project Firebase yang sudah memiliki aturan terbaru.
+
+## Mode backend Express opsional
+
+Setel `VITE_AI_TRANSPORT=server` untuk memakai backend Express dan pilihan provider Gemini, OpenAI, OpenRouter, atau Groq. Mode ini menyimpan key di koleksi Firestore yang hanya bisa diakses backend melalui identitas layanan. **Tes Koneksi** bisa memakai key yang sedang diketik atau key yang tersimpan.
 
 1. Buat `.env` dari `.env.example` dan isi `AI_CREDENTIAL_ENCRYPTION_KEY` dengan hasil `openssl rand -base64 32`. Gunakan nilai yang sama setiap kali menjalankan backend yang mengakses penyimpanan yang sama.
 2. Siapkan [Application Default Credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc) untuk mengakses Firestore. Akun lokal yang menjalankan backend memerlukan izin baca, buat, perbarui, dan hapus dokumen pada database.
 3. Jalankan `npm run dev`. `npm run test:ai` menguji rute Express dengan Firebase, Firestore, dan provider simulasi tanpa memerlukan akun cloud.
 
-## Firebase Hosting dan Cloud Run
+## Deploy mode backend ke Cloud Run
 
 GitHub Actions dapat menambahkan rewrite `/api/ai/**` ke Cloud Run. Siapkan satu layanan di project Firebase yang sama sebelum mengaktifkan rewrite. [Dokumentasi Firebase Hosting](https://firebase.google.com/docs/hosting/cloud-run)
 

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import { AiCredentialError, createAiCredentialStore, parseApiKey } from './server/aiCredentials.ts';
 import { DEFAULT_AI_SETTINGS, getProviderDefinition, isAiProvider, normalizeAiModel, type AiProviderId } from './src/lib/aiConfig.ts';
+import { AiTaskInputError, parseAuditTaskResult, parseReceiptTaskResult, prepareAuditTask, prepareReceiptTask, type AuditTaskInput, type ReceiptTaskInput } from './src/lib/aiTasks.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -200,23 +201,6 @@ async function requireFirebaseAuth(
   }
 }
 
-const VALID_CATEGORIES = new Set([
-  'bibit',
-  'pupuk',
-  'pestisida',
-  'tenaga_kerja',
-  'lahan',
-  'peralatan',
-  'operasional',
-  'bahan_baku',
-  'pemasaran',
-  'penjualan_panen',
-  'penjualan_produk',
-  'lainnya',
-]);
-
-const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-
 function mapAiError(
   err: unknown,
   context?: { provider?: AiProviderId; model?: string }
@@ -225,6 +209,10 @@ function mapAiError(
   const lower = raw.toLowerCase();
   const meta = getProviderDefinition(context?.provider ?? 'gemini');
   const modelName = context?.model || '';
+
+  if (err instanceof AiTaskInputError) {
+    return { status: 400, code: 'INVALID_AI_INPUT', message: err.message };
+  }
 
   if (err instanceof AiCredentialError) {
     const { code } = err;
@@ -365,13 +353,6 @@ function sendAiError(res: Response, operation: string, error: unknown, context?:
   res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
 }
 
-function sanitizeDate(val: unknown, fallback: string): string {
-  if (typeof val === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(val.trim())) {
-    return val.trim();
-  }
-  return fallback;
-}
-
 export async function createApp() {
   const app = express();
   app.use('/api/ai', (_req, res, next) => {
@@ -471,67 +452,13 @@ export async function createApp() {
 
   // --- Endpoint 1: Parse Receipt Image and/or Quick Natural Text into Structured Transactions ---
   app.post('/api/ai/parse-transactions', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const body = (req.body ?? {}) as {
-      provider?: unknown;
-      model?: unknown;
-      text?: unknown;
-      imageBase64?: unknown;
-      imageMimeType?: unknown;
-      projectType?: unknown;
-      commodityName?: unknown;
-      yieldUnit?: unknown;
-      defaultDate?: unknown;
-    };
+    const body = (req.body ?? {}) as ReceiptTaskInput & { provider?: unknown; model?: unknown };
     const selection = getAiSelection(body, res);
     if (!selection) return;
     const { provider, model } = selection;
     try {
-      const text = typeof body.text === 'string' ? body.text.trim().slice(0, 2000) : '';
-      const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
-      const imageMimeType = typeof body.imageMimeType === 'string' ? body.imageMimeType.trim() : '';
-      const projectType = body.projectType === 'bisnis' ? 'bisnis' : 'pertanian';
-      const commodityName =
-        typeof body.commodityName === 'string' ? body.commodityName.trim().slice(0, 80) : '';
-      const yieldUnit = typeof body.yieldUnit === 'string' ? body.yieldUnit.trim().slice(0, 24) : 'kg';
-      const todayFallback = new Date().toISOString().slice(0, 10);
-      const defaultDate = sanitizeDate(body.defaultDate, todayFallback);
-
-      if (!text && !imageBase64) {
-        res.status(400).json({ error: 'Unggah foto nota atau tuliskan keterangan belanja/panen terlebih dahulu.' });
-        return;
-      }
-
-      if (imageBase64) {
-        if (!ALLOWED_IMAGE_MIMES.has(imageMimeType)) {
-          res.status(400).json({ error: 'Format gambar harus JPEG, PNG, atau WebP.' });
-          return;
-        }
-        if (imageBase64.length > 6 * 1024 * 1024) {
-          res.status(400).json({ error: 'Ukuran gambar terlalu besar (maksimal 4 MB).' });
-          return;
-        }
-      }
-
-      const instruction = `Anda adalah asisten pembukuan keuangan BenihLab untuk proyek ${
-        projectType === 'pertanian' ? `pertanian (${commodityName || 'budidaya'})` : `bisnis umum (${commodityName || 'UMKM'})`
-      }.
-Ekstrak SEMUA item transaksi keuangan dari gambar struk/nota dan/atau teks catatan pengguna ke dalam format JSON valid dengan struktur persis:
-{"summaryNote":"string","transactions":[{"kind":"pengeluaran|pemasukan","category":"string","title":"string","date":"YYYY-MM-DD","quantity":1,"unit":"string","unitPrice":0,"amount":0,"notes":"string"}]}
-Aturan ketat:
-- Tanggal default jika tidak tertulis di nota: "${defaultDate}" (format YYYY-MM-DD).
-- kind: "pengeluaran" untuk belanja/biaya modal keluar, atau "pemasukan" untuk penjualan hasil panen/produk.
-- category HARUS salah satu dari: bibit, pupuk, pestisida, tenaga_kerja, lahan, peralatan, operasional, bahan_baku, pemasaran, penjualan_panen, penjualan_produk, lainnya.
-- Untuk proyek pertanian, penjualan hasil panen gunakan "penjualan_panen"; untuk bisnis umum gunakan "penjualan_produk".
-- Semua nominal dalam Rupiah (angka bulat positif tanpa simbol Rp/titik). Contoh: "175rb" = 175000, "1,5jt" = 1500000.
-- Jika struk memiliki beberapa baris barang, pecah menjadi transaksi terpisah per item agar buku kas rapi (maksimal 15 item).
-- Hitung amount = quantity * unitPrice secara akurat. Jika hanya total yang jelas, isi quantity = 1, unit = "paket", unitPrice = amount.
-- Satuan hasil panen proyek ini adalah "${yieldUnit}".
-- Tulis title dan notes dalam bahasa Indonesia yang ringkas dan jelas.`;
-
-      const userPrompt = text
-        ? `Catatan pengguna: ${text}\n\nEkstrak seluruh item transaksi beserta nominal Rupiah dan kategorinya dalam JSON.`
-        : 'Baca gambar struk/nota ini secara teliti dan ekstrak seluruh item transaksi ke JSON.';
-
+      const task = prepareReceiptTask(body);
+      const { instruction, userPrompt, imageBase64, imageMimeType } = task;
       const apiKey = await aiCredentials.get(req.uid!, provider);
       let rawText = '{}';
 
@@ -598,61 +525,7 @@ Aturan ketat:
         });
       }
 
-      const parsed = JSON.parse(rawText) as {
-        summaryNote?: string;
-        transactions?: Array<{
-          kind?: string;
-          category?: string;
-          title?: string;
-          date?: string;
-          quantity?: number;
-          unit?: string;
-          unitPrice?: number;
-          amount?: number;
-          notes?: string;
-        }>;
-      };
-
-      const sanitizedTransactions = (Array.isArray(parsed.transactions) ? parsed.transactions : [])
-        .slice(0, 15)
-        .map((item) => {
-          const kind = item.kind === 'pemasukan' ? 'pemasukan' : 'pengeluaran';
-          let category = typeof item.category === 'string' && VALID_CATEGORIES.has(item.category)
-            ? item.category
-            : kind === 'pemasukan'
-            ? projectType === 'pertanian'
-              ? 'penjualan_panen'
-              : 'penjualan_produk'
-            : 'lainnya';
-          if (kind === 'pengeluaran' && (category === 'penjualan_panen' || category === 'penjualan_produk')) {
-            category = 'lainnya';
-          }
-          const quantity = Math.max(0, Number.isFinite(Number(item.quantity)) ? Number(item.quantity) : 1);
-          const unitPrice = Math.max(0, Math.round(Number.isFinite(Number(item.unitPrice)) ? Number(item.unitPrice) : 0));
-          const rawAmount = Math.round(Number.isFinite(Number(item.amount)) ? Number(item.amount) : 0);
-          const amount = rawAmount > 0 ? rawAmount : Math.round(quantity * unitPrice);
-
-          return {
-            kind,
-            category,
-            title: String(item.title ?? '').trim().slice(0, 140) || 'Transaksi Nota',
-            date: sanitizeDate(item.date, defaultDate),
-            quantity: quantity > 0 ? quantity : 1,
-            unit: String(item.unit ?? '').trim().slice(0, 30) || 'paket',
-            unitPrice: unitPrice > 0 ? unitPrice : amount,
-            amount,
-            notes: String(item.notes ?? '').trim().slice(0, 500),
-          };
-        })
-        .filter((tx) => tx.amount > 0);
-
-      res.json({
-        summaryNote:
-          typeof parsed.summaryNote === 'string' && parsed.summaryNote.trim()
-            ? parsed.summaryNote.trim().slice(0, 300)
-            : `Berhasil membaca ${sanitizedTransactions.length} item transaksi.`,
-        transactions: sanitizedTransactions,
-      });
+      res.json(parseReceiptTaskResult(rawText, task));
     } catch (err) {
       sendAiError(res, 'Parse transactions with AI', err, selection);
     }
@@ -660,89 +533,12 @@ Aturan ketat:
 
   // --- Endpoint 2: Audit Budget Variance & Generate BEP Profitability Strategy ---
   app.post('/api/ai/strategy-audit', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const body = (req.body ?? {}) as {
-      provider?: unknown;
-      model?: unknown;
-      projectName?: unknown;
-      projectType?: unknown;
-      commodityName?: unknown;
-      landAreaSqm?: unknown;
-      yieldUnit?: unknown;
-      status?: unknown;
-      plannedBudget?: unknown;
-      totalExpense?: unknown;
-      totalIncome?: unknown;
-      netProfit?: unknown;
-      bepProgressPercent?: unknown;
-      estimatedYieldKg?: unknown;
-      estimatedPricePerKg?: unknown;
-      bepPricePerKg?: unknown;
-      bepYieldKg?: unknown;
-      safetyMarginPct?: unknown;
-      varianceRows?: unknown;
-      scenarios?: unknown;
-    };
+    const body = (req.body ?? {}) as AuditTaskInput & { provider?: unknown; model?: unknown };
     const selection = getAiSelection(body, res);
     if (!selection) return;
     const { provider, model } = selection;
     try {
-      const projectName = String(body.projectName ?? '').trim().slice(0, 120);
-      if (!projectName) {
-        res.status(400).json({ error: 'Data proyek tidak lengkap.' });
-        return;
-      }
-
-      const safeVariance = Array.isArray(body.varianceRows)
-        ? body.varianceRows.slice(0, 12).map((r: Record<string, unknown>) => ({
-            kategori: String(r.label ?? '').slice(0, 60),
-            rab: Math.round(Number(r.planned) || 0),
-            realisasi: Math.round(Number(r.actual) || 0),
-            selisih: Math.round(Number(r.variance) || 0),
-            serapanPersen: Math.round((Number(r.utilizationPct) || 0) * 10) / 10,
-            status: String(r.statusLabel ?? '').slice(0, 40),
-          }))
-        : [];
-
-      const safeScenarios = Array.isArray(body.scenarios)
-        ? body.scenarios.slice(0, 5).map((s: Record<string, unknown>) => ({
-            skenario: String(s.label ?? '').slice(0, 60),
-            volume: Number(s.yieldKg) || 0,
-            harga: Math.round(Number(s.pricePerKg) || 0),
-            omzet: Math.round(Number(s.revenue) || 0),
-            modal: Math.round(Number(s.totalCost) || 0),
-            labaBersih: Math.round(Number(s.netProfit) || 0),
-            roiPersen: Math.round((Number(s.roiPercent) || 0) * 10) / 10,
-          }))
-        : [];
-
-      const snapshot = {
-        proyek: projectName,
-        tipe: body.projectType === 'bisnis' ? 'Bisnis Umum' : 'Pertanian',
-        komoditasAtauUsaha: String(body.commodityName ?? '').slice(0, 80),
-        luasLahanM2: Number(body.landAreaSqm) || 0,
-        satuanHasil: String(body.yieldUnit ?? 'kg').slice(0, 24),
-        tahapSiklus: String(body.status ?? '').slice(0, 30),
-        ringkasanModal: {
-          rabTotalRp: Math.round(Number(body.plannedBudget) || 0),
-          realisasiModalKeluarRp: Math.round(Number(body.totalExpense) || 0),
-          pemasukanSaatIniRp: Math.round(Number(body.totalIncome) || 0),
-          labaRugiSaatIniRp: Math.round(Number(body.netProfit) || 0),
-          progresBalikModalPersen: Math.round((Number(body.bepProgressPercent) || 0) * 10) / 10,
-          targetVolumePanen: Number(body.estimatedYieldKg) || 0,
-          estimasiHargaJualRp: Math.round(Number(body.estimatedPricePerKg) || 0),
-          bepHargaRp: Math.round(Number(body.bepPricePerKg) || 0),
-          bepVolume: Math.round((Number(body.bepYieldKg) || 0) * 10) / 10,
-          batasAmanHargaPersen: Math.round((Number(body.safetyMarginPct) || 0) * 10) / 10,
-        },
-        variansRabPerKategori: safeVariance,
-        skenarioPasar: safeScenarios,
-      };
-
-      const systemInstruction =
-        'Anda adalah konsultan keuangan agribisnis dan UMKM senior di Indonesia untuk aplikasi BenihLab. Berikan analisis tajam, realistis, langsung merujuk pada angka Rupiah, kategori RAB, BEP harga/volume, dan skenario pasar yang diberikan. Kembalikan JSON valid dengan kunci: statusKesehatan ("sehat"|"perlu_perhatian"|"berisiko"), labelStatus, ringkasanKondisi, temuanRab ([{kategori, catatan, tingkat: "aman"|"waspada"|"kritis"}]), rekomendasiStrategi ([{prioritas: "Tinggi"|"Sedang", judul, langkah, dampak}]), mitigasiHargaTurun.';
-
-      const userPrompt = `Analisis data proyek BenihLab berikut dan berikan audit RAB serta strategi balik modal (BEP) yang konkret, membumi, dan berbasis angka riil dari data ini dalam format JSON:\n\n${JSON.stringify(snapshot, null, 2)}`;
-
+      const { systemInstruction, userPrompt } = prepareAuditTask(body);
       const apiKey = await aiCredentials.get(req.uid!, provider);
       let rawText = '{}';
 
@@ -824,22 +620,7 @@ Aturan ketat:
         });
       }
 
-      const parsed = JSON.parse(rawText) as Record<string, unknown>;
-      res.json({
-        statusKesehatan:
-          parsed.statusKesehatan === 'sehat' ||
-          parsed.statusKesehatan === 'perlu_perhatian' ||
-          parsed.statusKesehatan === 'berisiko'
-            ? parsed.statusKesehatan
-            : 'perlu_perhatian',
-        labelStatus: String(parsed.labelStatus ?? 'Evaluasi Modal'),
-        ringkasanKondisi: String(parsed.ringkasanKondisi ?? ''),
-        temuanRab: Array.isArray(parsed.temuanRab) ? parsed.temuanRab.slice(0, 6) : [],
-        rekomendasiStrategi: Array.isArray(parsed.rekomendasiStrategi)
-          ? parsed.rekomendasiStrategi.slice(0, 6)
-          : [],
-        mitigasiHargaTurun: String(parsed.mitigasiHargaTurun ?? ''),
-      });
+      res.json(parseAuditTaskResult(rawText));
     } catch (err) {
       sendAiError(res, 'Audit strategy with AI', err, selection);
     }

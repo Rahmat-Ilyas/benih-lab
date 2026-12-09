@@ -13,6 +13,19 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /aiBrowserCredentials/{uid} {
+      allow get, delete: if isVerifiedUser() && isOwner(uid);
+      allow create, update: if isVerifiedUser() && isOwner(uid) &&
+        incoming().keys().hasAll(['version', 'salt', 'iv', 'ciphertext']) &&
+        incoming().keys().hasOnly(['version', 'salt', 'iv', 'ciphertext']) &&
+        incoming().version is int && incoming().version == 1 &&
+        incoming().salt is string && incoming().salt.matches('^[a-zA-Z0-9+/]{22}==$') &&
+        incoming().iv is string && incoming().iv.matches('^[a-zA-Z0-9+/]{16}$') &&
+        incoming().ciphertext is string && incoming().ciphertext.size() >= 32 &&
+        incoming().ciphertext.size() <= 704 && incoming().ciphertext.size() % 4 == 0 &&
+        incoming().ciphertext.matches('^[a-zA-Z0-9+/]+={0,2}$');
+    }
+
     // --- Primitive Helpers ---
     function isSignedIn() {
       return request.auth != null;

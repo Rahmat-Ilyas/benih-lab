@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 COPY . .
-RUN bun run build
+RUN VITE_AI_TRANSPORT=server bun run build
 
 FROM oven/bun:1.4.5 AS dependencies
 WORKDIR /app
@@ -18,5 +18,6 @@ COPY --from=build /app/dist ./dist
 COPY package.json server.ts firebase-applet-config.json ./
 COPY server ./server
 COPY src/lib/aiConfig.ts ./src/lib/aiConfig.ts
+COPY src/lib/aiTasks.ts ./src/lib/aiTasks.ts
 USER node
 CMD ["node", "server.ts"]

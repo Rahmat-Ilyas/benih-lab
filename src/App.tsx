@@ -54,6 +54,7 @@ import { ProjectModal } from './components/ProjectModal';
 import { TransactionModal } from './components/TransactionModal';
 import { SmartReceiptModal } from './components/SmartReceiptModal';
 import { AiSettingsModal } from './components/AiSettingsModal';
+import { BrowserAiSettingsModal } from './components/BrowserAiSettingsModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { MobileQuickActionSheet } from './components/MobileQuickActionSheet';
 import { MobileProjectSheet } from './components/MobileProjectSheet';
@@ -64,9 +65,12 @@ import {
 import { OfflineIndicator } from './components/OfflineIndicator';
 import {
   getProviderDefinition,
-  loadAiSettings,
   type AiUserSettings,
 } from './lib/aiConfig';
+import { loadActiveAiSettings, USE_BROWSER_AI } from './lib/aiMode';
+import { lockBrowserAiKey } from './lib/browserAiCredentials';
+
+const ActiveAiSettingsModal = USE_BROWSER_AI ? BrowserAiSettingsModal : AiSettingsModal;
 
 const TAB_ITEMS: { id: WorkspaceTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'ringkasan', label: 'Ringkasan', icon: LayoutDashboard },
@@ -101,7 +105,7 @@ export default function App() {
   const [txDefaultKind, setTxDefaultKind] = useState<TransactionKind>('pengeluaran');
   const [smartModalOpen, setSmartModalOpen] = useState(false);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
-  const [aiSettings, setAiSettings] = useState<AiUserSettings>(() => loadAiSettings());
+  const [aiSettings, setAiSettings] = useState<AiUserSettings>(() => loadActiveAiSettings());
 
   const [creatingSample, setCreatingSample] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -116,8 +120,9 @@ export default function App() {
   // Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
+      lockBrowserAiKey();
       setUser(u);
-      setAiSettings(loadAiSettings(u?.uid));
+      setAiSettings(loadActiveAiSettings(u?.uid));
       setAiSettingsOpen(false);
       setAuthReady(true);
       if (!u) {
@@ -825,7 +830,7 @@ export default function App() {
       )}
 
       {aiSettingsOpen && (
-        <AiSettingsModal
+        <ActiveAiSettingsModal
           key={user.uid}
           uid={user.uid}
           onClose={() => setAiSettingsOpen(false)}
