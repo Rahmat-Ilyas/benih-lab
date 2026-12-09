@@ -6,7 +6,7 @@ import type {
   TransactionKind,
 } from '../types';
 import type { BepScenarioRow, CategoryVarianceRow } from './calculations';
-import { loadAiSettings, type AiProviderId } from './aiConfig';
+import { loadAiSettings, type AiCredentialStatuses, type AiProviderId } from './aiConfig';
 
 export interface AiConnectionTestResult {
   ok: boolean;
@@ -52,46 +52,81 @@ export interface StrategyAuditResult {
   mitigasiHargaTurun: string;
 }
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
+async function getAuthHeaders(expectedUid?: string): Promise<Record<string, string>> {
   const user = auth.currentUser;
-  if (!user) {
+  if (!user || (expectedUid && user.uid !== expectedUid)) {
     throw new Error('Silakan masuk dengan akun Google terlebih dahulu.');
   }
   const token = await user.getIdToken();
+  if (auth.currentUser?.uid !== user.uid) {
+    throw new Error('Akun berubah. Buka kembali Pengaturan AI.');
+  }
   return {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`,
   };
 }
 
-async function safeAiFetch(url: string, payload: unknown): Promise<Response> {
+async function safeAiFetch(url: string, payload?: unknown, method = 'POST', uid?: string): Promise<Response> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     throw new Error(
       'Perangkat sedang offline. Sambungkan internet terlebih dahulu untuk menggunakan fitur AI.'
     );
   }
-  const headers = await getAuthHeaders();
+  const headers = await getAuthHeaders(uid);
+  let response: Response;
   try {
-    return await fetch(url, {
-      method: 'POST',
+    response = await fetch(url, {
+      method,
       headers,
       body: JSON.stringify(payload),
+      cache: 'no-store',
+      redirect: 'error',
     });
   } catch {
     throw new Error(
       'Tidak dapat terhubung ke server AI BenihLab. Periksa koneksi internet Anda atau pastikan server aktif.'
     );
   }
+  if (response.status !== 204 && !response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('Backend AI BenihLab belum terhubung atau sedang tidak tersedia.');
+  }
+  return response;
+}
+
+async function readCredentialResponse<T>(response: Response): Promise<T> {
+  const data = (await response.json()) as T & { error?: string };
+  if (!response.ok) throw new Error(data.error || 'Pengaturan API key tidak dapat diproses.');
+  return data;
+}
+
+export async function loadAiCredentials(uid: string): Promise<AiCredentialStatuses> {
+  const response = await safeAiFetch('/api/ai/credentials', undefined, 'GET', uid);
+  const { credentials } = await readCredentialResponse<{ credentials: AiCredentialStatuses }>(response);
+  return credentials;
+}
+
+export async function saveAiCredential(uid: string, provider: AiProviderId, apiKey: string): Promise<string> {
+  const response = await safeAiFetch(`/api/ai/credentials/${provider}`, { apiKey }, 'PUT', uid);
+  const { updatedAt } = await readCredentialResponse<{ updatedAt: string }>(response);
+  return updatedAt;
+}
+
+export async function removeAiCredential(uid: string, provider: AiProviderId): Promise<void> {
+  const response = await safeAiFetch(`/api/ai/credentials/${provider}`, undefined, 'DELETE', uid);
+  if (!response.ok) await readCredentialResponse(response);
 }
 
 export async function testAiConnection(params: {
   provider: AiProviderId;
   model: string;
-}): Promise<AiConnectionTestResult> {
+  apiKey?: string;
+}, uid: string): Promise<AiConnectionTestResult> {
   const res = await safeAiFetch('/api/ai/test-connection', {
     provider: params.provider,
     model: params.model,
-  });
+    apiKey: params.apiKey,
+  }, 'POST', uid);
 
   const data = (await res.json().catch(() => ({}))) as Partial<AiConnectionTestResult> & {
     error?: string;
@@ -100,7 +135,7 @@ export async function testAiConnection(params: {
   if (!res.ok || !data.ok) {
     throw new Error(
       data.error ||
-        `Tes koneksi AI gagal (HTTP ${res.status}). Pastikan kunci API sudah diatur di Settings > Secrets.`
+        `Tes koneksi AI gagal (HTTP ${res.status}). Periksa API key dan model di Pengaturan AI.`
     );
   }
 
@@ -165,7 +200,7 @@ export async function parseReceiptWithAi(params: {
   project: Project;
   defaultDate: string;
 }): Promise<ParseTransactionsResult> {
-  const { provider, model } = loadAiSettings();
+  const { provider, model } = loadAiSettings(auth.currentUser?.uid);
   const res = await safeAiFetch('/api/ai/parse-transactions', {
     provider,
     model,
@@ -210,7 +245,7 @@ export async function runStrategyAuditWithAi(params: {
   varianceRows: CategoryVarianceRow[];
   scenarios: BepScenarioRow[];
 }): Promise<StrategyAuditResult> {
-  const { provider, model } = loadAiSettings();
+  const { provider, model } = loadAiSettings(auth.currentUser?.uid);
   const res = await safeAiFetch('/api/ai/strategy-audit', {
     provider,
     model,

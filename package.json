@@ -8,6 +8,7 @@
     "start": "node server.ts",
     "build": "vite build",
     "preview": "vite preview",
+    "test:ai": "node --test tests/aiCredentials.test.ts",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
   },
@@ -20,6 +21,7 @@
     "eslint": "^10.16.0",
     "express": "^4.21.2",
     "firebase": "^13.4.0",
+    "google-auth-library": "^10.9.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "react": "^19.0.1",

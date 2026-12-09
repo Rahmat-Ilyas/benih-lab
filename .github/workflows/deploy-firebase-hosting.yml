@@ -37,8 +37,28 @@ jobs:
       - name: Check TypeScript
         run: npm run lint
 
+      - name: Test AI account credentials
+        run: npm run test:ai
+
       - name: Build production site
         run: npm run build
+
+      - name: Route AI requests to Cloud Run
+        if: ${{ vars.BENIHLAB_AI_CLOUD_RUN_SERVICE != '' }}
+        env:
+          AI_SERVICE: ${{ vars.BENIHLAB_AI_CLOUD_RUN_SERVICE }}
+          AI_REGION: ${{ vars.BENIHLAB_AI_CLOUD_RUN_REGION || 'asia-southeast2' }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const configPath = 'firebase.json';
+          const config = JSON.parse(readFileSync(configPath, 'utf8'));
+          config.hosting.rewrites.unshift({
+            source: '/api/ai/**',
+            run: { serviceId: process.env.AI_SERVICE, region: process.env.AI_REGION },
+          });
+          writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
+          NODE
 
       - name: Deploy to benih-lab.web.app
         uses: FirebaseExtended/action-hosting-deploy@500ac625ca2dd40cbd15f7659af953801858032a # v0.11.0

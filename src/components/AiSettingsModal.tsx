@@ -1,104 +1,131 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, PlugZap, X } from 'lucide-react';
 import {
   AI_PROVIDERS,
-  DEFAULT_AI_SETTINGS,
   getProviderDefinition,
   loadAiSettings,
+  normalizeAiModel,
   saveAiSettings,
+  type AiCredentialStatuses,
   type AiProviderId,
   type AiUserSettings,
 } from '../lib/aiConfig';
-import { testAiConnection } from '../lib/aiService';
+import {
+  loadAiCredentials,
+  removeAiCredential,
+  saveAiCredential,
+  testAiConnection,
+} from '../lib/aiService';
 
 interface AiSettingsModalProps {
-  isOpen: boolean;
+  uid: string;
   onClose: () => void;
   onSaved: (settings: AiUserSettings) => void;
 }
 
-type TestState =
-  | { status: 'idle' }
-  | { status: 'testing' }
-  | { status: 'success'; message: string; latencyMs: number }
-  | { status: 'error'; message: string };
+type Feedback = { type: 'success' | 'error'; message: string };
+const CUSTOM_MODEL = '__custom__';
 
-export function AiSettingsModal({ isOpen, onClose, onSaved }: AiSettingsModalProps) {
-  const [provider, setProvider] = useState<AiProviderId>('gemini');
-  const [model, setModel] = useState<string>(DEFAULT_AI_SETTINGS.model);
-  const [customModel, setCustomModel] = useState('');
-  const [useCustomModel, setUseCustomModel] = useState(false);
-  const [testState, setTestState] = useState<TestState>({ status: 'idle' });
+export function AiSettingsModal({ uid, onClose, onSaved }: AiSettingsModalProps) {
+  const [preferences] = useState(() => loadAiSettings(uid));
+  const [provider, setProvider] = useState(preferences.provider);
+  const [models, setModels] = useState(preferences.models);
+  const [apiKey, setApiKey] = useState('');
+  const [credentials, setCredentials] = useState<AiCredentialStatuses>({});
+  const [statusError, setStatusError] = useState('');
+  const [isLoading, setIsLoading] = useState(true);
+  const [statusRetry, setStatusRetry] = useState(0);
+  const [busy, setBusy] = useState<'test' | 'save' | 'delete' | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const current = loadAiSettings();
-    setProvider(current.provider);
-    const def = getProviderDefinition(current.provider);
-    const isPreset = def.models.some((m) => m.id === current.model);
-    if (isPreset || !def.allowCustomModel) {
-      setModel(isPreset ? current.model : def.defaultModel);
-      setUseCustomModel(false);
-      setCustomModel('');
-    } else {
-      setModel(def.defaultModel);
-      setUseCustomModel(true);
-      setCustomModel(current.model);
-    }
-    setTestState({ status: 'idle' });
-  }, [isOpen]);
+    let open = true;
+    setIsLoading(true);
+    setStatusError('');
+    loadAiCredentials(uid)
+      .then((result) => {
+        if (open) setCredentials(result);
+      })
+      .catch((err: unknown) => {
+        if (open) {
+          setStatusError(err instanceof Error ? err.message : 'Status API key tidak dapat dimuat.');
+        }
+      })
+      .finally(() => {
+        if (open) setIsLoading(false);
+      });
+    return () => { open = false; };
+  }, [uid, statusRetry]);
 
-  if (!isOpen) return null;
+  const activeProvider = getProviderDefinition(provider);
+  const model = models[provider] ?? activeProvider.defaultModel;
+  const preset = activeProvider.models.find((option) => option.id === model);
+  const activeModel = normalizeAiModel(provider, model);
+  const draftKey = apiKey.trim();
+  const hasStoredKey = Boolean(credentials[provider]);
 
-  const activeDef = getProviderDefinition(provider);
+  function changeProvider(next: AiProviderId) {
+    if (next === provider) return;
+    setProvider(next);
+    setApiKey('');
+    setConfirmDelete(false);
+    setFeedback(null);
+  }
 
-  const resolveActiveModel = () =>
-    activeDef.allowCustomModel && useCustomModel && customModel.trim()
-      ? customModel.trim()
-      : model;
+  function changeModel(next: string) {
+    setModels((previous) => ({ ...previous, [provider]: next }));
+    setFeedback(null);
+  }
 
-  const handleProviderChange = (nextProvider: AiProviderId) => {
-    const def = getProviderDefinition(nextProvider);
-    setProvider(nextProvider);
-    setModel(def.defaultModel);
-    setUseCustomModel(false);
-    setCustomModel('');
-    setTestState({ status: 'idle' });
-  };
-
-  const handleTestConnection = async () => {
-    const targetModel = resolveActiveModel();
-    setTestState({ status: 'testing' });
+  async function handleTestConnection() {
+    if (busy || !activeModel) return;
+    setBusy('test');
+    setFeedback(null);
     try {
-      const res = await testAiConnection({ provider, model: targetModel });
-      setTestState({
-        status: 'success',
-        message: res.message,
-        latencyMs: res.latencyMs,
-      });
+      const result = await testAiConnection({ provider, model: activeModel, apiKey: draftKey || undefined }, uid);
+      setFeedback({ type: 'success', message: `${result.message} · ${result.latencyMs} ms` });
     } catch (err) {
-      setTestState({
-        status: 'error',
-        message:
-          err instanceof Error
-            ? err.message
-            : 'Koneksi ke layanan AI gagal. Periksa pengaturan kunci API di server.',
-      });
+      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'Koneksi AI gagal.' });
+    } finally {
+      setBusy(null);
     }
-  };
+  }
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const finalModel = resolveActiveModel();
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !activeModel) return;
+    setBusy('save');
+    setFeedback(null);
+    try {
+      if (draftKey) await saveAiCredential(uid, provider, draftKey);
+      const next = { provider, model: activeModel };
+      saveAiSettings(uid, next);
+      onSaved(next);
+      onClose();
+    } catch (err) {
+      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'Pengaturan AI gagal disimpan.' });
+    } finally {
+      setBusy(null);
+    }
+  }
 
-    const next: AiUserSettings = {
-      provider,
-      model: finalModel,
-    };
-    saveAiSettings(next);
-    onSaved(next);
-    onClose();
-  };
+  async function handleDelete() {
+    if (busy) return;
+    setBusy('delete');
+    setFeedback(null);
+    try {
+      await removeAiCredential(uid, provider);
+      setCredentials((previous) => ({ ...previous, [provider]: undefined }));
+      setApiKey('');
+      setConfirmDelete(false);
+      setFeedback({ type: 'success', message: `API key ${activeProvider.label} dihapus.` });
+    } catch (err) {
+      setFeedback({ type: 'error', message: err instanceof Error ? err.message : 'API key gagal dihapus.' });
+    } finally {
+      setBusy(null);
+    }
+  }
 
   return (
     <div
@@ -106,212 +133,177 @@ export function AiSettingsModal({ isOpen, onClose, onSaved }: AiSettingsModalPro
       role="dialog"
       aria-modal="true"
       aria-labelledby="ai-settings-title"
-      onClick={onClose}
+      onClick={busy === 'save' ? undefined : onClose}
     >
       <div
         className="bg-white border border-[#E2E8DF] rounded-t-3xl sm:rounded-xl w-full sm:max-w-lg max-h-[92vh] flex flex-col my-auto overflow-hidden pb-safe"
-        onClick={(e) => e.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
       >
-        <div className="pt-2.5 sm:hidden">
-          <div className="w-10 h-1.5 bg-[#D4DDD3] rounded-full mx-auto" />
-        </div>
-
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#E2E8DF] shrink-0">
           <div>
             <h2 id="ai-settings-title" className="font-display text-base font-bold text-[#18221B]">
-              Pengaturan Provider &amp; Model AI
+              Pengaturan AI
             </h2>
             <p className="text-xs text-[#526357] mt-0.5">
-              Pilih penyedia, model AI, dan uji koneksi sebelum menyimpan.
+              Pilih penyedia dan model untuk pindai nota dan audit BEP.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center -mr-2 text-[#526357] hover:text-[#18221B] rounded-lg hover:bg-[#F1F5F0] transition-colors"
+            disabled={busy === 'save'}
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center -mr-2 text-[#526357] hover:bg-[#F1F5F0] rounded-lg"
             aria-label="Tutup pengaturan"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5 overflow-y-auto">
-          {/* Provider Selection */}
-          <div className="space-y-2">
-            <label className="block text-xs font-semibold text-[#18221B]">
-              AI Provider
-            </label>
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto" autoComplete="off">
+          <fieldset disabled={busy !== null} className="min-w-0 space-y-2">
+            <legend className="text-xs font-semibold text-[#18221B] mb-2">Penyedia AI</legend>
             <div className="grid grid-cols-2 gap-2">
-              {AI_PROVIDERS.map((p) => {
-                const selected = p.id === provider;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => handleProviderChange(p.id)}
-                    className={`text-left px-3.5 py-2.5 rounded-lg border transition-colors ${
-                      selected
-                        ? 'bg-[#1B5E3A] text-white border-[#1B5E3A]'
-                        : 'bg-[#F8FAF7] text-[#18221B] border-[#E2E8DF] hover:border-[#B5C6B7]'
-                    }`}
-                  >
-                    <p className="text-xs font-semibold">{p.label}</p>
-                    <p
-                      className={`text-[11px] mt-0.5 font-mono-num truncate ${
-                        selected ? 'text-white/80' : 'text-[#526357]'
-                      }`}
-                    >
-                      {p.envVarName}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Model Selection */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <label className="block text-xs font-semibold text-[#18221B]">
-                Model Aktif
-              </label>
-              {activeDef.allowCustomModel && (
-                <label className="inline-flex items-center gap-1.5 text-xs text-[#526357] cursor-pointer">
+              {AI_PROVIDERS.map((option) => (
+                <label
+                  key={option.id}
+                  className={`flex gap-2 items-start px-3 py-2.5 rounded-lg border cursor-pointer ${option.id === provider ? 'bg-[#EFF6F1] border-[#1B5E3A]' : 'bg-[#F8FAF7] border-[#E2E8DF]'}`}
+                >
                   <input
-                    type="checkbox"
-                    checked={useCustomModel}
-                    onChange={(e) => {
-                      setUseCustomModel(e.target.checked);
-                      setTestState({ status: 'idle' });
-                    }}
-                    className="accent-[#1B5E3A]"
+                    type="radio"
+                    name="ai-provider"
+                    checked={option.id === provider}
+                    onChange={() => changeProvider(option.id)}
+                    className="mt-0.5 accent-[#1B5E3A]"
                   />
-                  Gunakan ID model kustom
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-[#18221B]">{option.label}</span>
+                    <span className="block text-[11px] text-[#526357] mt-0.5">
+                      {credentials[option.id] ? 'Key tersimpan' : isLoading ? 'Memeriksa key…' : statusError ? 'Status key belum tersedia' : 'Belum ada key'}
+                    </span>
+                  </span>
                 </label>
-              )}
+              ))}
             </div>
+          </fieldset>
 
-            {!useCustomModel ? (
-              <div className="space-y-2">
-                {activeDef.models.map((m) => {
-                  const active = model === m.id;
-                  return (
-                    <label
-                      key={m.id}
-                      className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-[#F3F8F4] border-[#1B5E3A]'
-                          : 'bg-white border-[#E2E8DF] hover:bg-[#F8FAF7]'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="ai-model"
-                        checked={active}
-                        onChange={() => {
-                          setModel(m.id);
-                          setTestState({ status: 'idle' });
-                        }}
-                        className="mt-0.5 accent-[#1B5E3A]"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#18221B]">{m.label}</p>
-                        <p className="text-[11px] text-[#526357] mt-0.5">{m.note}</p>
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
+          {statusError && (
+            <div role="alert" className="flex flex-wrap items-baseline gap-x-3 text-xs text-[#991B1B]">
+              <span>{statusError}</span>
+              <button type="button" disabled={busy !== null} onClick={() => setStatusRetry((count) => count + 1)} className="font-semibold underline">
+                Coba lagi
+              </button>
+            </div>
+          )}
+
+          <fieldset disabled={busy !== null} className="min-w-0 space-y-2">
+            <label htmlFor="ai-api-key" className="block text-xs font-semibold text-[#18221B]">
+              API key {activeProvider.label}
+            </label>
+            <input
+              id="ai-api-key"
+              type="password"
+              value={apiKey}
+              onChange={(event) => {
+                setApiKey(event.target.value);
+                setFeedback(null);
+              }}
+              maxLength={512}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-describedby="ai-api-key-hint"
+              placeholder={hasStoredKey ? 'Masukkan API key baru untuk mengganti' : 'Tempel API key Anda'}
+              className="w-full px-3 py-2 text-sm bg-white border border-[#D4DDD3] rounded-lg focus:outline-none focus:border-[#1B5E3A]"
+            />
+            <p id="ai-api-key-hint" className="text-[11px] text-[#526357]">
+              {hasStoredKey
+                ? 'Kosongkan kolom ini untuk tetap memakai key yang tersimpan.'
+                : 'API key tersimpan terenkripsi dan terhubung ke akun Anda.'}
+            </p>
+            {hasStoredKey && (
+              confirmDelete ? (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#991B1B]">
+                  <span>Hapus API key {activeProvider.label} dari akun ini?</span>
+                  <button type="button" onClick={handleDelete} className="font-semibold underline">
+                    {busy === 'delete' ? 'Menghapus…' : 'Ya, hapus'}
+                  </button>
+                  <button type="button" onClick={() => setConfirmDelete(false)} className="text-[#526357] underline">
+                    Batal
+                  </button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => setConfirmDelete(true)} className="text-xs font-semibold text-[#991B1B] hover:underline">
+                  Hapus API key
+                </button>
+              )
+            )}
+          </fieldset>
+
+          <fieldset disabled={busy !== null} className="min-w-0 space-y-2">
+            <label htmlFor="ai-model" className="block text-xs font-semibold text-[#18221B]">
+              Model AI
+            </label>
+            <select
+              id="ai-model"
+              value={preset?.id ?? CUSTOM_MODEL}
+              onChange={(event) => changeModel(event.target.value === CUSTOM_MODEL ? '' : event.target.value)}
+              className="w-full px-3 py-2 text-sm bg-white border border-[#D4DDD3] rounded-lg focus:outline-none focus:border-[#1B5E3A]"
+            >
+              {activeProvider.models.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+              <option value={CUSTOM_MODEL}>ID model kustom</option>
+            </select>
+            {preset ? (
+              <p className="text-[11px] text-[#526357]">{preset.note}</p>
             ) : (
-              <div>
+              <>
+                <label htmlFor="ai-model-custom" className="block text-xs font-medium text-[#526357]">ID model kustom</label>
                 <input
+                  id="ai-model-custom"
                   type="text"
                   required
-                  value={customModel}
-                  onChange={(e) => {
-                    setCustomModel(e.target.value);
-                    setTestState({ status: 'idle' });
-                  }}
-                  placeholder={`Contoh: ${activeDef.defaultModel}`}
+                  maxLength={127}
+                  value={model}
+                  onChange={(event) => changeModel(event.target.value)}
+                  placeholder={activeProvider.defaultModel}
                   className="w-full px-3 py-2 text-sm font-mono-num bg-white border border-[#D4DDD3] rounded-lg focus:outline-none focus:border-[#1B5E3A]"
                 />
-                <p className="text-[11px] text-[#526357] mt-1">
-                  Masukkan ID model persis sesuai dokumentasi {activeDef.label}.
+                <p className="text-[11px] text-[#526357]">
+                  {model.trim() && !activeModel ? 'Format ID model tidak valid.' : 'Untuk pindai nota, pilih model yang mendukung input gambar.'}
                 </p>
-              </div>
+              </>
             )}
-          </div>
+          </fieldset>
 
-          {/* Connection Test Feedback */}
-          {testState.status === 'success' && (
+          {feedback && (
             <div
-              role="status"
-              className="flex items-start gap-2.5 bg-[#EFF6F1] border border-[#CBE0D1] rounded-lg px-3.5 py-3 text-xs text-[#14532D]"
+              role={feedback.type === 'error' ? 'alert' : 'status'}
+              className={`flex gap-2 px-3 py-2.5 border rounded-lg text-xs ${feedback.type === 'error' ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]' : 'bg-[#EFF6F1] border-[#CBE0D1] text-[#14532D]'}`}
             >
-              <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <p className="font-semibold">{testState.message}</p>
-                <p className="text-[11px] text-[#1B5E3A] font-mono-num mt-0.5">
-                  Waktu respons: {testState.latencyMs} ms · Siap digunakan
-                </p>
-              </div>
+              {feedback.type === 'error'
+                ? <AlertCircle className="w-4 h-4 shrink-0" />
+                : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+              {feedback.message}
             </div>
           )}
 
-          {testState.status === 'error' && (
-            <div
-              role="alert"
-              className="flex items-start gap-2.5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3.5 py-3 text-xs text-[#991B1B] leading-relaxed"
-            >
-              <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <p className="font-semibold">Koneksi AI Belum Berhasil</p>
-                <p className="mt-0.5">{testState.message}</p>
-              </div>
-            </div>
-          )}
-
-          {/* Server Secrets Note (No API key inputs in browser UI) */}
-          <div className="bg-[#F8FAF7] border border-[#E2E8DF] rounded-lg px-4 py-3 text-xs text-[#526357] leading-relaxed">
-            Kunci akses server (<span className="font-mono-num text-[#18221B]">{activeDef.envVarName}</span>) dikelola aman di sisi server melalui <strong>Settings &gt; Secrets</strong> atau file <span className="font-mono-num">.env</span> pada server hosting Anda, bukan disimpan di browser.
-          </div>
-
-          {/* Footer Actions with Tes Koneksi */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-[#E2E8DF]">
+          <div className="flex flex-wrap justify-between gap-2.5 pt-3 border-t border-[#E2E8DF]">
             <button
               type="button"
-              disabled={testState.status === 'testing'}
+              disabled={busy !== null || !activeModel || (!draftKey && !hasStoredKey)}
               onClick={handleTestConnection}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-[#1B5E3A] bg-[#EFF6F1] hover:bg-[#E1EFE5] border border-[#CBE0D1] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-[#1B5E3A] bg-[#EFF6F1] hover:bg-[#E1EFE5] border border-[#CBE0D1] disabled:opacity-60 rounded-lg"
             >
-              {testState.status === 'testing' ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Menguji Koneksi...
-                </>
-              ) : (
-                <>
-                  <PlugZap className="w-3.5 h-3.5" />
-                  Tes Koneksi
-                </>
-              )}
+              {busy === 'test' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlugZap className="w-3.5 h-3.5" />}
+              {busy === 'test' ? 'Menguji…' : 'Tes Koneksi'}
             </button>
 
-            <div className="flex items-center gap-2 ml-auto">
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-[40px] px-4 py-2 text-xs font-medium text-[#526357] hover:text-[#18221B] hover:bg-[#F1F5F0] rounded-lg transition-colors whitespace-nowrap"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-[#1B5E3A] hover:bg-[#14472C] rounded-lg transition-colors whitespace-nowrap"
-              >
-                Simpan Pengaturan
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={busy !== null || !activeModel}
+              className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-[#1B5E3A] hover:bg-[#14472C] disabled:opacity-60 rounded-lg"
+            >
+              {busy === 'save' ? 'Menyimpan…' : 'Simpan Pengaturan'}
+            </button>
           </div>
         </form>
       </div>

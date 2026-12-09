@@ -117,6 +117,8 @@ export default function App() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
+      setAiSettings(loadAiSettings(u?.uid));
+      setAiSettingsOpen(false);
       setAuthReady(true);
       if (!u) {
         setProjects([]);
@@ -822,16 +824,18 @@ export default function App() {
         </>
       )}
 
-      <AiSettingsModal
-        isOpen={aiSettingsOpen}
-        onClose={() => setAiSettingsOpen(false)}
-        onSaved={(next) => {
-          setAiSettings(next);
-          showToast(
-            `Pengaturan AI disimpan (${getProviderDefinition(next.provider).label}).`
-          );
-        }}
-      />
+      {aiSettingsOpen && (
+        <AiSettingsModal
+          key={user.uid}
+          uid={user.uid}
+          onClose={() => setAiSettingsOpen(false)}
+          onSaved={(next) => {
+            if (auth.currentUser?.uid !== user.uid) return;
+            setAiSettings(next);
+            showToast(`Pengaturan AI disimpan (${getProviderDefinition(next.provider).label}).`);
+          }}
+        />
+      )}
 
       {/* Mobile Bottom Navigation & Interactive Bottom Sheets */}
       <MobileBottomNav

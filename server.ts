@@ -3,7 +3,9 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
+import { AiCredentialError, createAiCredentialStore, parseApiKey } from './server/aiCredentials.ts';
+import { DEFAULT_AI_SETTINGS, getProviderDefinition, isAiProvider, normalizeAiModel, type AiProviderId } from './src/lib/aiConfig.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -13,106 +15,65 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 
 // Load public Firebase Web API key from firebase-applet-config.json for server-side ID token verification
 let firebaseApiKey = '';
+let firebaseProjectId = '';
+let firestoreDatabaseId = '';
 try {
   const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
   if (fs.existsSync(cfgPath)) {
     const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
     firebaseApiKey = typeof parsed.apiKey === 'string' ? parsed.apiKey : '';
+    firebaseProjectId = typeof parsed.projectId === 'string' ? parsed.projectId : '';
+    firestoreDatabaseId = typeof parsed.firestoreDatabaseId === 'string' ? parsed.firestoreDatabaseId : '';
   }
 } catch (err) {
   console.error('Failed to read firebase-applet-config.json:', err);
 }
 
-type AiProviderId = 'gemini' | 'openai' | 'openrouter' | 'groq';
+const aiCredentials = createAiCredentialStore(firebaseProjectId, firestoreDatabaseId);
 
-const ALLOWED_PROVIDERS = new Set<AiProviderId>(['gemini', 'openai', 'openrouter', 'groq']);
-const ALLOWED_GEMINI_MODELS = new Set(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
-
-const OPENAI_COMPAT_ENDPOINTS: Record<
-  Exclude<AiProviderId, 'gemini'>,
-  { url: string; envKey: string; label: string }
-> = {
-  openai: {
-    url: 'https://api.openai.com/v1/chat/completions',
-    envKey: 'OPENAI_API_KEY',
-    label: 'OpenAI',
-  },
-  openrouter: {
-    url: 'https://openrouter.ai/api/v1/chat/completions',
-    envKey: 'OPENROUTER_API_KEY',
-    label: 'OpenRouter',
-  },
-  groq: {
-    url: 'https://api.groq.com/openai/v1/chat/completions',
-    envKey: 'GROQ_API_KEY',
-    label: 'Groq',
-  },
+const OPENAI_COMPAT_ENDPOINTS = {
+  openai: 'https://api.openai.com/v1/chat/completions',
+  openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+  groq: 'https://api.groq.com/openai/v1/chat/completions',
 };
 
-function getProviderMeta(provider: AiProviderId): { label: string; envKey: string } {
-  if (provider === 'gemini') {
-    return { label: 'Google Gemini', envKey: 'GEMINI_API_KEY' };
+function getAiSelection(body: { provider?: unknown; model?: unknown }, res: Response) {
+  const provider = body.provider ?? DEFAULT_AI_SETTINGS.provider;
+  const model = isAiProvider(provider)
+    ? normalizeAiModel(provider, body.model ?? getProviderDefinition(provider).defaultModel)
+    : null;
+  if (!isAiProvider(provider) || !model) {
+    res.status(400).json({ code: 'INVALID_AI_SELECTION', error: 'Pilih penyedia dan ID model AI yang valid.' });
+    return null;
   }
-  const cfg = OPENAI_COMPAT_ENDPOINTS[provider];
-  return { label: cfg.label, envKey: cfg.envKey };
-}
-
-function sanitizeProviderAndModel(
-  rawProvider: unknown,
-  rawModel: unknown
-): { provider: AiProviderId; model: string } {
-  const provider: AiProviderId =
-    typeof rawProvider === 'string' && ALLOWED_PROVIDERS.has(rawProvider as AiProviderId)
-      ? (rawProvider as AiProviderId)
-      : 'gemini';
-
-  const trimmedModel = typeof rawModel === 'string' ? rawModel.trim() : '';
-
-  if (provider === 'gemini') {
-    const model = ALLOWED_GEMINI_MODELS.has(trimmedModel) ? trimmedModel : 'gemini-4-hydrogen';
-    return { provider, model };
-  }
-
-  const defaults: Record<Exclude<AiProviderId, 'gemini'>, string> = {
-    openai: 'gpt-4o-mini',
-    openrouter: 'google/gemini-2.5-flash',
-    groq: 'meta-llama/llama-4-scout-17b-16e-instruct',
-  };
-
-  const validPattern = /^[a-zA-Z0-9._:/\-]{2,80}$/;
-  const model = validPattern.test(trimmedModel) ? trimmedModel : defaults[provider];
   return { provider, model };
 }
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error('ENV_KEY_MISSING:GEMINI_API_KEY');
+function getGeminiClient(apiKey: string): GoogleGenAI {
+  return new GoogleGenAI({ apiKey, httpOptions: { timeout: 25000 } });
+}
+
+function getCompatibleHeaders(provider: Exclude<AiProviderId, 'gemini'>, apiKey: string) {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+  };
+  if (provider === 'openrouter') {
+    headers['HTTP-Referer'] = process.env.APP_URL || 'https://benihlab.app';
+    headers['X-Title'] = 'BenihLab';
   }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  return headers;
 }
 
 async function callOpenAiCompatibleJson(params: {
   provider: Exclude<AiProviderId, 'gemini'>;
+  apiKey: string;
   model: string;
   systemPrompt: string;
   userText: string;
   imageBase64?: string;
   imageMimeType?: string;
 }): Promise<string> {
-  const cfg = OPENAI_COMPAT_ENDPOINTS[params.provider];
-  const apiKey = process.env[cfg.envKey];
-  if (!apiKey) {
-    throw new Error(`ENV_KEY_MISSING:${cfg.envKey}`);
-  }
-
   const userContent:
     | string
     | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> =
@@ -128,18 +89,9 @@ async function callOpenAiCompatibleJson(params: {
         ]
       : params.userText;
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${apiKey}`,
-  };
-  if (params.provider === 'openrouter') {
-    headers['HTTP-Referer'] = process.env.APP_URL || 'https://benihlab.app';
-    headers['X-Title'] = 'BenihLab';
-  }
-
-  const response = await fetch(cfg.url, {
+  const response = await fetch(OPENAI_COMPAT_ENDPOINTS[params.provider], {
     method: 'POST',
-    headers,
+    headers: getCompatibleHeaders(params.provider, params.apiKey),
     signal: AbortSignal.timeout(25000),
     body: JSON.stringify({
       model: params.model,
@@ -215,6 +167,7 @@ async function requireFirebaseAuth(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
+        signal: AbortSignal.timeout(8000),
       }
     );
 
@@ -241,8 +194,8 @@ async function requireFirebaseAuth(
 
     req.uid = user.localId;
     next();
-  } catch (err) {
-    console.error('Auth verification error:', err);
+  } catch {
+    console.error('Firebase session verification failed.');
     res.status(503).json({ error: 'Gagal memverifikasi sesi login.' });
   }
 }
@@ -270,16 +223,18 @@ function mapAiError(
 ): { status: number; message: string; code: string } {
   const raw = err instanceof Error ? err.message : String(err);
   const lower = raw.toLowerCase();
-  const meta = getProviderMeta(context?.provider ?? 'gemini');
+  const meta = getProviderDefinition(context?.provider ?? 'gemini');
   const modelName = context?.model || '';
 
-  if (raw.startsWith('ENV_KEY_MISSING:')) {
-    const envName = raw.slice('ENV_KEY_MISSING:'.length);
-    return {
-      status: 503,
-      code: 'KEY_MISSING',
-      message: `AI belum terhubung: kunci API ${envName} untuk ${meta.label} belum diatur di server. Tambahkan ${envName} pada Settings > Secrets (atau file .env), lalu uji koneksi kembali.`,
-    };
+  if (err instanceof AiCredentialError) {
+    const { code } = err;
+    if (code === 'KEY_MISSING') {
+      return { status: 409, code, message: `Tambahkan API key ${meta.label} milik akun Anda di Pengaturan AI.` };
+    }
+    if (code === 'INVALID_KEY_FORMAT') {
+      return { status: 400, code, message: 'Masukkan API key yang lengkap tanpa spasi atau baris baru.' };
+    }
+    return { status: 503, code, message: 'Penyimpanan API key belum tersedia. Coba lagi atau hubungi pengelola BenihLab.' };
   }
 
   if (
@@ -318,7 +273,7 @@ function mapAiError(
     return {
       status: 401,
       code: 'INVALID_KEY',
-      message: `Autentikasi ke ${meta.label} gagal: kunci ${meta.envKey} tidak valid atau sudah kedaluwarsa. Periksa kembali nilai ${meta.envKey} di Settings > Secrets.`,
+      message: `API key ${meta.label} tidak valid atau sudah kedaluwarsa. Periksa atau ganti key di Pengaturan AI.`,
     };
   }
 
@@ -332,7 +287,7 @@ function mapAiError(
     return {
       status: 403,
       code: 'FORBIDDEN_OR_BILLING',
-      message: `Akses ke ${meta.label} ditolak (403) atau saldo/kuota akun belum mencukupi. Pastikan izin kunci ${meta.envKey} dan status kuota akun Anda aktif.`,
+      message: `Periksa izin API key serta kuota atau saldo akun ${meta.label} Anda.`,
     };
   }
 
@@ -370,7 +325,7 @@ function mapAiError(
     return {
       status: 400,
       code: 'VISION_UNSUPPORTED',
-      message: `Model "${modelName}" di ${meta.label} tidak mendukung pembacaan gambar nota. Gunakan model vision (mis. Gemini 4 Flash atau GPT-4o mini) atau ketik catatan secara teks.`,
+      message: `Model "${modelName}" di ${meta.label} tidak mendukung pembacaan gambar nota. Pilih model yang menerima gambar atau masukkan catatan sebagai teks.`,
     };
   }
 
@@ -400,8 +355,14 @@ function mapAiError(
   return {
     status: 500,
     code: 'AI_ERROR',
-    message: `Gagal terhubung ke ${meta.label}${modelName ? ` (${modelName})` : ''}: ${raw.slice(0, 180)}`,
+    message: `Gagal terhubung ke ${meta.label}${modelName ? ` (${modelName})` : ''}. Uji koneksi dari Pengaturan AI.`,
   };
+}
+
+function sendAiError(res: Response, operation: string, error: unknown, context?: { provider: AiProviderId; model: string }) {
+  const mapped = mapAiError(error, context);
+  if (mapped.status >= 500) console.error(`${operation} failed`, mapped.code);
+  res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
 }
 
 function sanitizeDate(val: unknown, fallback: string): string {
@@ -411,52 +372,80 @@ function sanitizeDate(val: unknown, fallback: string): string {
   return fallback;
 }
 
-async function startServer() {
+export async function createApp() {
   const app = express();
-  app.use(express.json({ limit: '8mb' }));
+  app.use('/api/ai', (_req, res, next) => {
+    res.set('Cache-Control', 'private, no-store');
+    next();
+  });
+  app.use('/api/ai/credentials', express.json({ limit: '2kb' }));
+  app.use('/api/ai', express.json({ limit: '8mb' }));
+
+  app.get('/api/ai/credentials', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      res.json({ credentials: await aiCredentials.list(req.uid!) });
+    } catch (error) {
+      sendAiError(res, 'Read AI credentials', error);
+    }
+  });
+
+  app.put('/api/ai/credentials/:provider', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const { provider } = req.params;
+    if (!isAiProvider(provider)) {
+      res.status(400).json({ error: 'Penyedia AI tidak valid.' });
+      return;
+    }
+    try {
+      const apiKey = parseApiKey(req.body?.apiKey);
+      const updatedAt = await aiCredentials.save(req.uid!, provider, apiKey);
+      res.json({ provider, updatedAt });
+    } catch (error) {
+      sendAiError(res, 'Save AI credential', error);
+    }
+  });
+
+  app.delete('/api/ai/credentials/:provider', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const { provider } = req.params;
+    if (!isAiProvider(provider)) {
+      res.status(400).json({ error: 'Penyedia AI tidak valid.' });
+      return;
+    }
+    try {
+      await aiCredentials.remove(req.uid!, provider);
+      res.status(204).end();
+    } catch (error) {
+      sendAiError(res, 'Remove AI credential', error);
+    }
+  });
 
   // --- Endpoint 0: Test AI Provider & Model Connection ---
   app.post('/api/ai/test-connection', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const body = req.body as { provider?: unknown; model?: unknown };
-    const { provider, model } = sanitizeProviderAndModel(body.provider, body.model);
-    const meta = getProviderMeta(provider);
+    const body = (req.body ?? {}) as { provider?: unknown; model?: unknown; apiKey?: unknown };
+    const selection = getAiSelection(body, res);
+    if (!selection) return;
+    const { provider, model } = selection;
+    const meta = getProviderDefinition(provider);
     const startedAt = Date.now();
 
     try {
+      const apiKey = body.apiKey === undefined
+        ? await aiCredentials.get(req.uid!, provider)
+        : parseApiKey(body.apiKey);
       if (provider === 'gemini') {
-        const ai = getGeminiClient();
-        const config: Record<string, unknown> = {
-          maxOutputTokens: 16,
-        };
-        if (model === 'gemini-4-hydrogen') {
-          config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-        }
+        const ai = getGeminiClient(apiKey);
         await ai.models.generateContent({
           model,
           contents: 'Balas singkat hanya dengan kata: OK',
-          config,
+          config: { maxOutputTokens: 128 },
         });
       } else {
-        const cfg = OPENAI_COMPAT_ENDPOINTS[provider];
-        const apiKey = process.env[cfg.envKey];
-        if (!apiKey) {
-          throw new Error(`ENV_KEY_MISSING:${cfg.envKey}`);
-        }
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        };
-        if (provider === 'openrouter') {
-          headers['HTTP-Referer'] = process.env.APP_URL || 'https://benihlab.app';
-          headers['X-Title'] = 'BenihLab';
-        }
-        const pingRes = await fetch(cfg.url, {
+        const pingRes = await fetch(OPENAI_COMPAT_ENDPOINTS[provider], {
           method: 'POST',
-          headers,
+          headers: getCompatibleHeaders(provider, apiKey),
           signal: AbortSignal.timeout(15000),
           body: JSON.stringify({
             model,
-            max_tokens: 8,
+            ...(provider === 'openai' ? { max_completion_tokens: 128 } : { max_tokens: 128 }),
             messages: [{ role: 'user', content: 'Reply with OK only.' }],
           }),
         });
@@ -476,19 +465,13 @@ async function startServer() {
         message: `Terhubung ke ${meta.label} (${model})`,
       });
     } catch (err) {
-      console.error('test-connection error:', err);
-      const mapped = mapAiError(err, { provider, model });
-      res.status(mapped.status).json({
-        ok: false,
-        code: mapped.code,
-        error: mapped.message,
-      });
+      sendAiError(res, 'Test AI connection', err, selection);
     }
   });
 
   // --- Endpoint 1: Parse Receipt Image and/or Quick Natural Text into Structured Transactions ---
   app.post('/api/ai/parse-transactions', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const body = req.body as {
+    const body = (req.body ?? {}) as {
       provider?: unknown;
       model?: unknown;
       text?: unknown;
@@ -499,7 +482,9 @@ async function startServer() {
       yieldUnit?: unknown;
       defaultDate?: unknown;
     };
-    const { provider, model } = sanitizeProviderAndModel(body.provider, body.model);
+    const selection = getAiSelection(body, res);
+    if (!selection) return;
+    const { provider, model } = selection;
     try {
       const text = typeof body.text === 'string' ? body.text.trim().slice(0, 2000) : '';
       const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
@@ -547,10 +532,11 @@ Aturan ketat:
         ? `Catatan pengguna: ${text}\n\nEkstrak seluruh item transaksi beserta nominal Rupiah dan kategorinya dalam JSON.`
         : 'Baca gambar struk/nota ini secara teliti dan ekstrak seluruh item transaksi ke JSON.';
 
+      const apiKey = await aiCredentials.get(req.uid!, provider);
       let rawText = '{}';
 
       if (provider === 'gemini') {
-        const ai = getGeminiClient();
+        const ai = getGeminiClient(apiKey);
         const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
         if (imageBase64) {
           parts.push({
@@ -594,10 +580,6 @@ Aturan ketat:
             required: ['summaryNote', 'transactions'],
           },
         };
-        if (model === 'gemini-4-hydrogen') {
-          config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-        }
-
         const response = await ai.models.generateContent({
           model,
           contents: { parts },
@@ -607,6 +589,7 @@ Aturan ketat:
       } else {
         rawText = await callOpenAiCompatibleJson({
           provider,
+          apiKey,
           model,
           systemPrompt: instruction,
           userText: userPrompt,
@@ -671,15 +654,13 @@ Aturan ketat:
         transactions: sanitizedTransactions,
       });
     } catch (err) {
-      console.error('parse-transactions error:', err);
-      const mapped = mapAiError(err, { provider, model });
-      res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
+      sendAiError(res, 'Parse transactions with AI', err, selection);
     }
   });
 
   // --- Endpoint 2: Audit Budget Variance & Generate BEP Profitability Strategy ---
   app.post('/api/ai/strategy-audit', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const body = req.body as {
+    const body = (req.body ?? {}) as {
       provider?: unknown;
       model?: unknown;
       projectName?: unknown;
@@ -701,7 +682,9 @@ Aturan ketat:
       varianceRows?: unknown;
       scenarios?: unknown;
     };
-    const { provider, model } = sanitizeProviderAndModel(body.provider, body.model);
+    const selection = getAiSelection(body, res);
+    if (!selection) return;
+    const { provider, model } = selection;
     try {
       const projectName = String(body.projectName ?? '').trim().slice(0, 120);
       if (!projectName) {
@@ -760,10 +743,11 @@ Aturan ketat:
 
       const userPrompt = `Analisis data proyek BenihLab berikut dan berikan audit RAB serta strategi balik modal (BEP) yang konkret, membumi, dan berbasis angka riil dari data ini dalam format JSON:\n\n${JSON.stringify(snapshot, null, 2)}`;
 
+      const apiKey = await aiCredentials.get(req.uid!, provider);
       let rawText = '{}';
 
       if (provider === 'gemini') {
-        const ai = getGeminiClient();
+        const ai = getGeminiClient(apiKey);
         const config: Record<string, unknown> = {
           systemInstruction,
           responseMimeType: 'application/json',
@@ -824,10 +808,6 @@ Aturan ketat:
             ],
           },
         };
-        if (model === 'gemini-4-hydrogen') {
-          config.thinkingConfig = { thinkingLevel: ThinkingLevel.MEDIUM };
-        }
-
         const response = await ai.models.generateContent({
           model,
           contents: userPrompt,
@@ -837,6 +817,7 @@ Aturan ketat:
       } else {
         rawText = await callOpenAiCompatibleJson({
           provider,
+          apiKey,
           model,
           systemPrompt: systemInstruction,
           userText: userPrompt,
@@ -860,10 +841,16 @@ Aturan ketat:
         mitigasiHargaTurun: String(parsed.mitigasiHargaTurun ?? ''),
       });
     } catch (err) {
-      console.error('strategy-audit error:', err);
-      const mapped = mapAiError(err, { provider, model });
-      res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
+      sendAiError(res, 'Audit strategy with AI', err, selection);
     }
+  });
+
+  app.use('/api/ai', (error: { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+    const status = error.status === 413 ? 413 : 400;
+    res.status(status).json({ error: status === 413 ? 'Ukuran permintaan terlalu besar.' : 'Format permintaan AI tidak valid.' });
+  });
+  app.use('/api/ai', (_req, res) => {
+    res.status(404).json({ error: 'Rute AI tidak ditemukan.' });
   });
 
   // --- Serve Vite dev middlewares or built dist/ ---
@@ -882,9 +869,12 @@ Aturan ketat:
     });
   }
 
+  return app;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  const app = await createApp();
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`BenihLab server running on http://0.0.0.0:${PORT}`);
   });
 }
-
-startServer();

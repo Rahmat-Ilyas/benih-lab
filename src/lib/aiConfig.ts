@@ -9,26 +9,20 @@ export interface AiModelOption {
 export interface AiProviderDefinition {
   id: AiProviderId;
   label: string;
-  envVarName: string;
-  supportsVision: boolean;
   defaultModel: string;
-  allowCustomModel: boolean;
   models: AiModelOption[];
 }
 
 export const AI_PROVIDERS: AiProviderDefinition[] = [
   {
     id: 'gemini',
-    label: 'Google Gemini (Bawaan)',
-    envVarName: 'GEMINI_API_KEY',
-    supportsVision: true,
-    defaultModel: 'gemini-4-hydrogen',
-    allowCustomModel: false,
+    label: 'Google Gemini',
+    defaultModel: 'gemini-3.1-flash-lite',
     models: [
       {
-        id: 'gemini-4-hydrogen',
-        label: 'Gemini 4 Flash (Hydrogen)',
-        note: 'Direkomendasikan — cepat, akurat untuk foto nota & audit BEP',
+        id: 'gemini-3.8-flash',
+        label: 'Gemini 3.8 Flash',
+        note: 'Untuk foto nota dan analisis BEP',
       },
       {
         id: 'gemini-3.1-flash-lite',
@@ -40,10 +34,7 @@ export const AI_PROVIDERS: AiProviderDefinition[] = [
   {
     id: 'openai',
     label: 'OpenAI',
-    envVarName: 'OPENAI_API_KEY',
-    supportsVision: true,
     defaultModel: 'gpt-4o-mini',
-    allowCustomModel: true,
     models: [
       {
         id: 'gpt-4o-mini',
@@ -60,14 +51,11 @@ export const AI_PROVIDERS: AiProviderDefinition[] = [
   {
     id: 'openrouter',
     label: 'OpenRouter',
-    envVarName: 'OPENROUTER_API_KEY',
-    supportsVision: true,
-    defaultModel: 'google/gemini-2.5-flash',
-    allowCustomModel: true,
+    defaultModel: 'google/gemini-3.5-flash-lite',
     models: [
       {
-        id: 'google/gemini-2.5-flash',
-        label: 'Google Gemini 2.5 Flash (via OpenRouter)',
+        id: 'google/gemini-3.5-flash-lite',
+        label: 'Gemini 3.5 Flash-Lite (via OpenRouter)',
         note: 'Cepat dan mendukung multimodal',
       },
       {
@@ -76,24 +64,21 @@ export const AI_PROVIDERS: AiProviderDefinition[] = [
         note: 'Ekonomis dan stabil untuk JSON',
       },
       {
-        id: 'anthropic/claude-3.5-sonnet',
-        label: 'Claude 3.5 Sonnet (via OpenRouter)',
-        note: 'Kuat untuk analisis keuangan dan teks nota',
+        id: 'google/gemini-3.8-flash',
+        label: 'Gemini 3.8 Flash (via OpenRouter)',
+        note: 'Untuk foto nota dan analisis BEP',
       },
     ],
   },
   {
     id: 'groq',
     label: 'Groq',
-    envVarName: 'GROQ_API_KEY',
-    supportsVision: true,
-    defaultModel: 'meta-llama/llama-4-scout-17b-16e-instruct',
-    allowCustomModel: true,
+    defaultModel: 'qwen/qwen3.8-27b',
     models: [
       {
-        id: 'meta-llama/llama-4-scout-17b-16e-instruct',
-        label: 'Llama 4 Scout 17B Vision',
-        note: 'Sangat cepat dan mendukung pembacaan gambar nota',
+        id: 'qwen/qwen3.8-27b',
+        label: 'Qwen 3.8 27B',
+        note: 'Mendukung teks, foto nota, dan hasil JSON',
       },
       {
         id: 'llama-3.3-70b-versatile',
@@ -109,42 +94,73 @@ export interface AiUserSettings {
   model: string;
 }
 
-const STORAGE_KEY = 'benihlab_ai_settings_v1';
+export type AiCredentialStatuses = Partial<Record<AiProviderId, string>>;
+
+interface AiPreferences extends AiUserSettings {
+  models: Partial<Record<AiProviderId, string>>;
+}
+
+const STORAGE_KEY = 'benihlab_ai_settings_v2';
+const LEGACY_STORAGE_KEY = 'benihlab_ai_settings_v1';
 
 export const DEFAULT_AI_SETTINGS: AiUserSettings = {
   provider: 'gemini',
-  model: 'gemini-4-hydrogen',
+  model: AI_PROVIDERS[0].defaultModel,
 };
 
 export function getProviderDefinition(id: AiProviderId): AiProviderDefinition {
   return AI_PROVIDERS.find((p) => p.id === id) ?? AI_PROVIDERS[0];
 }
 
-export function loadAiSettings(): AiUserSettings {
+export function isAiProvider(value: unknown): value is AiProviderId {
+  return AI_PROVIDERS.some((provider) => provider.id === value);
+}
+
+export function normalizeAiModel(provider: AiProviderId, value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const model = provider === 'gemini' ? value.trim().replace(/^models\//, '') : value.trim();
+  const format = provider === 'gemini' ? /^[a-zA-Z0-9][\w.-]{1,119}$/ : /^[a-zA-Z0-9][\w.:/-]{1,119}$/;
+  return format.test(model) ? model : null;
+}
+
+export function loadAiSettings(uid?: string): AiPreferences {
+  const defaults = { ...DEFAULT_AI_SETTINGS, models: {} };
+  if (!uid) return defaults;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_AI_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<AiUserSettings>;
-    const provider = AI_PROVIDERS.some((p) => p.id === parsed.provider)
-      ? (parsed.provider as AiProviderId)
-      : 'gemini';
-    const def = getProviderDefinition(provider);
-    const model =
-      typeof parsed.model === 'string' && parsed.model.trim().length > 0
-        ? parsed.model.trim()
-        : def.defaultModel;
-    if (!def.allowCustomModel && !def.models.some((m) => m.id === model)) {
-      return { provider, model: def.defaultModel };
+    const storageKey = `${STORAGE_KEY}:${uid}`;
+    const raw = window.localStorage.getItem(storageKey);
+    const legacy = !raw && window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy) {
+      const previous = JSON.parse(legacy) as Partial<AiUserSettings>;
+      const provider = isAiProvider(previous.provider) ? previous.provider : defaults.provider;
+      const providerDefault = getProviderDefinition(provider).defaultModel;
+      const retiredModels = ['gemini-4-hydrogen', 'meta-llama/llama-4-scout-17b-16e-instruct'];
+      const normalized = normalizeAiModel(provider, previous.model);
+      const model = normalized && !retiredModels.includes(normalized) ? normalized : providerDefault;
+      const models = { [provider]: model };
+      window.localStorage.setItem(storageKey, JSON.stringify({ provider, models }));
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+      return { provider, model, models };
     }
-    return { provider, model };
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<AiPreferences>;
+    const provider = isAiProvider(parsed.provider) ? parsed.provider : defaults.provider;
+    const models: AiPreferences['models'] = {};
+    for (const { id } of AI_PROVIDERS) {
+      const model = normalizeAiModel(id, parsed.models?.[id]);
+      if (model) models[id] = model;
+    }
+    return { provider, model: models[provider] ?? getProviderDefinition(provider).defaultModel, models };
   } catch {
-    return DEFAULT_AI_SETTINGS;
+    return defaults;
   }
 }
 
-export function saveAiSettings(settings: AiUserSettings): void {
+export function saveAiSettings(uid: string, settings: AiUserSettings): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    const { provider, model } = settings;
+    const models = { ...loadAiSettings(uid).models, [provider]: model };
+    window.localStorage.setItem(`${STORAGE_KEY}:${uid}`, JSON.stringify({ provider, models }));
   } catch {
     // Ignore storage quota errors
   }

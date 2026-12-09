@@ -8,6 +8,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // The AI backend accesses encrypted credentials using its service identity.
+    match /aiAccounts/{document=**} {
+      allow read, write: if false;
+    }
+
     // --- Primitive Helpers ---
     function isSignedIn() {
       return request.auth != null;
