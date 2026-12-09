@@ -7,7 +7,7 @@ export interface EncryptedAiKey {
   ciphertext: string;
 }
 
-export const MIN_AI_PASSPHRASE_LENGTH = 12;
+export const MIN_AI_PASSPHRASE_LENGTH = 8;
 export const MAX_AI_PASSPHRASE_LENGTH = 256;
 export const MAX_AI_KEY_LENGTH = 512;
 const encoder = new TextEncoder();

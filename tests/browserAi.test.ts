@@ -24,11 +24,13 @@ test('browser key survives serialization and can only be unlocked with the corre
   const tampered = { ...fromFirestore, ciphertext: differentStart + fromFirestore.ciphertext.slice(1) };
   await assert.rejects(decryptAiKey(uid, 'openrouter', tampered, passphrase), /Kata sandi salah/);
 
-  const replacement = await encryptAiKey(uid, 'openrouter', fixtureKey, passphrase);
+  const newPassphrase = 'Benih123';
+  const replacement = await encryptAiKey(uid, 'openrouter', fixtureKey, newPassphrase);
+  assert.equal(await decryptAiKey(uid, 'openrouter', replacement, newPassphrase), fixtureKey);
   assert.notEqual(replacement.ciphertext, encrypted.ciphertext);
   assert.notEqual(replacement.iv, encrypted.iv);
   assert.notEqual(replacement.salt, encrypted.salt);
-  await assert.rejects(encryptAiKey(uid, 'openrouter', fixtureKey, 'pendek'), /kata sandi khusus/);
+  await assert.rejects(encryptAiKey(uid, 'openrouter', fixtureKey, 'Benih12'), /kata sandi khusus sepanjang 8/);
 });
 
 test('browser uses OpenRouter directly for receipt and audit tasks with the personal key only in the auth header', async (t) => {
