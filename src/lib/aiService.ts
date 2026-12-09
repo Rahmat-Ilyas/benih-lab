@@ -6,7 +6,16 @@ import type {
   TransactionKind,
 } from '../types';
 import type { BepScenarioRow, CategoryVarianceRow } from './calculations';
-import { loadAiSettings } from './aiConfig';
+import { loadAiSettings, type AiProviderId } from './aiConfig';
+
+export interface AiConnectionTestResult {
+  ok: boolean;
+  provider: AiProviderId;
+  providerLabel: string;
+  model: string;
+  latencyMs: number;
+  message: string;
+}
 
 export interface ParsedReceiptTransaction {
   kind: TransactionKind;
@@ -52,6 +61,56 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
   return {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`,
+  };
+}
+
+async function safeAiFetch(url: string, payload: unknown): Promise<Response> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error(
+      'Perangkat sedang offline. Sambungkan internet terlebih dahulu untuk menggunakan fitur AI.'
+    );
+  }
+  const headers = await getAuthHeaders();
+  try {
+    return await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error(
+      'Tidak dapat terhubung ke server AI BenihLab. Periksa koneksi internet Anda atau pastikan server aktif.'
+    );
+  }
+}
+
+export async function testAiConnection(params: {
+  provider: AiProviderId;
+  model: string;
+}): Promise<AiConnectionTestResult> {
+  const res = await safeAiFetch('/api/ai/test-connection', {
+    provider: params.provider,
+    model: params.model,
+  });
+
+  const data = (await res.json().catch(() => ({}))) as Partial<AiConnectionTestResult> & {
+    error?: string;
+  };
+
+  if (!res.ok || !data.ok) {
+    throw new Error(
+      data.error ||
+        `Tes koneksi AI gagal (HTTP ${res.status}). Pastikan kunci API sudah diatur di Settings > Secrets.`
+    );
+  }
+
+  return {
+    ok: true,
+    provider: data.provider ?? params.provider,
+    providerLabel: data.providerLabel ?? params.provider,
+    model: data.model ?? params.model,
+    latencyMs: Number(data.latencyMs) || 0,
+    message: data.message || 'Koneksi AI berhasil.',
   };
 }
 
@@ -106,22 +165,17 @@ export async function parseReceiptWithAi(params: {
   project: Project;
   defaultDate: string;
 }): Promise<ParseTransactionsResult> {
-  const headers = await getAuthHeaders();
   const { provider, model } = loadAiSettings();
-  const res = await fetch('/api/ai/parse-transactions', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      provider,
-      model,
-      text: params.text ?? '',
-      imageBase64: params.imageBase64 ?? '',
-      imageMimeType: params.imageMimeType ?? '',
-      projectType: params.project.type,
-      commodityName: params.project.commodityName,
-      yieldUnit: params.project.yieldUnit,
-      defaultDate: params.defaultDate,
-    }),
+  const res = await safeAiFetch('/api/ai/parse-transactions', {
+    provider,
+    model,
+    text: params.text ?? '',
+    imageBase64: params.imageBase64 ?? '',
+    imageMimeType: params.imageMimeType ?? '',
+    projectType: params.project.type,
+    commodityName: params.project.commodityName,
+    yieldUnit: params.project.yieldUnit,
+    defaultDate: params.defaultDate,
   });
 
   const data = (await res.json().catch(() => ({}))) as {
@@ -131,7 +185,10 @@ export async function parseReceiptWithAi(params: {
   };
 
   if (!res.ok) {
-    throw new Error(data.error || `Gagal memproses nota (HTTP ${res.status}).`);
+    throw new Error(
+      data.error ||
+        `AI belum merespons permintaan pindai nota (HTTP ${res.status}). Coba uji koneksi di Pengaturan AI.`
+    );
   }
 
   return {
@@ -153,41 +210,36 @@ export async function runStrategyAuditWithAi(params: {
   varianceRows: CategoryVarianceRow[];
   scenarios: BepScenarioRow[];
 }): Promise<StrategyAuditResult> {
-  const headers = await getAuthHeaders();
   const { provider, model } = loadAiSettings();
-  const res = await fetch('/api/ai/strategy-audit', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      provider,
-      model,
-      projectName: params.project.name,
-      projectType: params.project.type,
-      commodityName: params.project.commodityName,
-      landAreaSqm: params.project.landAreaSqm,
-      yieldUnit: params.project.yieldUnit,
-      status: params.project.status,
-      plannedBudget: params.plannedBudget,
-      totalExpense: params.totalExpense,
-      totalIncome: params.totalIncome,
-      netProfit: params.netProfit,
-      bepProgressPercent: params.bepProgressPercent,
-      estimatedYieldKg: params.project.estimatedYieldKg,
-      estimatedPricePerKg: params.project.estimatedPricePerKg,
-      bepPricePerKg: params.bepPricePerKg,
-      bepYieldKg: params.bepYieldKg,
-      safetyMarginPct: params.safetyMarginPct,
-      varianceRows: params.varianceRows.map((r) => ({
-        category: r.category as BudgetCategory,
-        label: r.label,
-        planned: r.planned,
-        actual: r.actual,
-        variance: r.variance,
-        utilizationPct: r.utilizationPct,
-        statusLabel: r.statusLabel,
-      })),
-      scenarios: params.scenarios,
-    }),
+  const res = await safeAiFetch('/api/ai/strategy-audit', {
+    provider,
+    model,
+    projectName: params.project.name,
+    projectType: params.project.type,
+    commodityName: params.project.commodityName,
+    landAreaSqm: params.project.landAreaSqm,
+    yieldUnit: params.project.yieldUnit,
+    status: params.project.status,
+    plannedBudget: params.plannedBudget,
+    totalExpense: params.totalExpense,
+    totalIncome: params.totalIncome,
+    netProfit: params.netProfit,
+    bepProgressPercent: params.bepProgressPercent,
+    estimatedYieldKg: params.project.estimatedYieldKg,
+    estimatedPricePerKg: params.project.estimatedPricePerKg,
+    bepPricePerKg: params.bepPricePerKg,
+    bepYieldKg: params.bepYieldKg,
+    safetyMarginPct: params.safetyMarginPct,
+    varianceRows: params.varianceRows.map((r) => ({
+      category: r.category as BudgetCategory,
+      label: r.label,
+      planned: r.planned,
+      actual: r.actual,
+      variance: r.variance,
+      utilizationPct: r.utilizationPct,
+      statusLabel: r.statusLabel,
+    })),
+    scenarios: params.scenarios,
   });
 
   const data = (await res.json().catch(() => ({}))) as StrategyAuditResult & {
@@ -195,7 +247,10 @@ export async function runStrategyAuditWithAi(params: {
   };
 
   if (!res.ok) {
-    throw new Error(data.error || `Gagal menjalankan audit strategi (HTTP ${res.status}).`);
+    throw new Error(
+      data.error ||
+        `AI belum merespons permintaan audit strategi (HTTP ${res.status}). Coba uji koneksi di Pengaturan AI.`
+    );
   }
 
   return data;

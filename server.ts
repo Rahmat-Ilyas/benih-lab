@@ -28,20 +28,34 @@ type AiProviderId = 'gemini' | 'openai' | 'openrouter' | 'groq';
 const ALLOWED_PROVIDERS = new Set<AiProviderId>(['gemini', 'openai', 'openrouter', 'groq']);
 const ALLOWED_GEMINI_MODELS = new Set(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
 
-const OPENAI_COMPAT_ENDPOINTS: Record<Exclude<AiProviderId, 'gemini'>, { url: string; envKey: string }> = {
+const OPENAI_COMPAT_ENDPOINTS: Record<
+  Exclude<AiProviderId, 'gemini'>,
+  { url: string; envKey: string; label: string }
+> = {
   openai: {
     url: 'https://api.openai.com/v1/chat/completions',
     envKey: 'OPENAI_API_KEY',
+    label: 'OpenAI',
   },
   openrouter: {
     url: 'https://openrouter.ai/api/v1/chat/completions',
     envKey: 'OPENROUTER_API_KEY',
+    label: 'OpenRouter',
   },
   groq: {
     url: 'https://api.groq.com/openai/v1/chat/completions',
     envKey: 'GROQ_API_KEY',
+    label: 'Groq',
   },
 };
+
+function getProviderMeta(provider: AiProviderId): { label: string; envKey: string } {
+  if (provider === 'gemini') {
+    return { label: 'Google Gemini', envKey: 'GEMINI_API_KEY' };
+  }
+  const cfg = OPENAI_COMPAT_ENDPOINTS[provider];
+  return { label: cfg.label, envKey: cfg.envKey };
+}
 
 function sanitizeProviderAndModel(
   rawProvider: unknown,
@@ -126,6 +140,7 @@ async function callOpenAiCompatibleJson(params: {
   const response = await fetch(cfg.url, {
     method: 'POST',
     headers,
+    signal: AbortSignal.timeout(25000),
     body: JSON.stringify({
       model: params.model,
       response_format: { type: 'json_object' },
@@ -138,7 +153,7 @@ async function callOpenAiCompatibleJson(params: {
 
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
-    throw new Error(`Provider ${params.provider} HTTP ${response.status}: ${errText.slice(0, 220)}`);
+    throw new Error(`Provider ${params.provider} HTTP ${response.status}: ${errText.slice(0, 260)}`);
   }
 
   const data = (await response.json()) as {
@@ -249,30 +264,143 @@ const VALID_CATEGORIES = new Set([
 
 const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
-function mapAiError(err: unknown): { status: number; message: string } {
+function mapAiError(
+  err: unknown,
+  context?: { provider?: AiProviderId; model?: string }
+): { status: number; message: string; code: string } {
   const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+  const meta = getProviderMeta(context?.provider ?? 'gemini');
+  const modelName = context?.model || '';
+
   if (raw.startsWith('ENV_KEY_MISSING:')) {
     const envName = raw.slice('ENV_KEY_MISSING:'.length);
     return {
       status: 503,
-      message: `Variabel ${envName} belum diatur di server (Settings > Secrets). Pilih Google Gemini atau tambahkan ${envName} di Secrets.`,
+      code: 'KEY_MISSING',
+      message: `AI belum terhubung: kunci API ${envName} untuk ${meta.label} belum diatur di server. Tambahkan ${envName} pada Settings > Secrets (atau file .env), lalu uji koneksi kembali.`,
     };
   }
-  if (raw.includes('429') || raw.toLowerCase().includes('resource_exhausted') || raw.toLowerCase().includes('quota')) {
+
+  if (
+    lower.includes('timeout') ||
+    lower.includes('aborted') ||
+    lower.includes('etimedout')
+  ) {
     return {
-      status: 429,
-      message: 'Kuota permintaan provider AI sementara penuh. Coba beberapa saat lagi atau ganti model di Pengaturan AI.',
+      status: 504,
+      code: 'TIMEOUT',
+      message: `Koneksi ke ${meta.label}${modelName ? ` (${modelName})` : ''} terputus karena melewati batas waktu. Coba lagi beberapa saat atau pilih model yang lebih cepat.`,
     };
   }
-  if (raw.includes('401') || raw.includes('403') || raw.includes('API_KEY_INVALID') || raw.includes('PERMISSION_DENIED')) {
+
+  if (
+    lower.includes('enotfound') ||
+    lower.includes('econnrefused') ||
+    lower.includes('econnreset') ||
+    lower.includes('fetch failed') ||
+    lower.includes('network')
+  ) {
+    return {
+      status: 503,
+      code: 'NETWORK_UNREACHABLE',
+      message: `Server tidak dapat menghubungi layanan ${meta.label}. Periksa koneksi internet server atau coba beberapa saat lagi.`,
+    };
+  }
+
+  if (
+    raw.includes('401') ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('invalid_api_key') ||
+    lower.includes('incorrect api key') ||
+    lower.includes('unauthorized')
+  ) {
+    return {
+      status: 401,
+      code: 'INVALID_KEY',
+      message: `Autentikasi ke ${meta.label} gagal: kunci ${meta.envKey} tidak valid atau sudah kedaluwarsa. Periksa kembali nilai ${meta.envKey} di Settings > Secrets.`,
+    };
+  }
+
+  if (
+    raw.includes('403') ||
+    lower.includes('permission_denied') ||
+    lower.includes('insufficient_quota') ||
+    lower.includes('billing') ||
+    lower.includes('credit')
+  ) {
     return {
       status: 403,
-      message: 'Autentikasi ke provider AI ditolak. Periksa kunci API pada panel Settings > Secrets.',
+      code: 'FORBIDDEN_OR_BILLING',
+      message: `Akses ke ${meta.label} ditolak (403) atau saldo/kuota akun belum mencukupi. Pastikan izin kunci ${meta.envKey} dan status kuota akun Anda aktif.`,
     };
   }
+
+  if (
+    raw.includes('404') ||
+    lower.includes('model_not_found') ||
+    lower.includes('does not exist') ||
+    (lower.includes('model') && lower.includes('not found'))
+  ) {
+    return {
+      status: 404,
+      code: 'MODEL_NOT_FOUND',
+      message: `Model "${modelName}" tidak ditemukan atau tidak tersedia pada akun ${meta.label} Anda. Pilih model lain di Pengaturan AI.`,
+    };
+  }
+
+  if (
+    raw.includes('429') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('rate_limit') ||
+    lower.includes('too many requests') ||
+    lower.includes('quota')
+  ) {
+    return {
+      status: 429,
+      code: 'RATE_LIMITED',
+      message: `Kuota permintaan ${meta.label} sementara penuh (429). Tunggu beberapa saat atau ganti ke model/provider lain di Pengaturan AI.`,
+    };
+  }
+
+  if (
+    raw.includes('400') &&
+    (lower.includes('image') || lower.includes('vision') || lower.includes('multimodal'))
+  ) {
+    return {
+      status: 400,
+      code: 'VISION_UNSUPPORTED',
+      message: `Model "${modelName}" di ${meta.label} tidak mendukung pembacaan gambar nota. Gunakan model vision (mis. Gemini 4 Flash atau GPT-4o mini) atau ketik catatan secara teks.`,
+    };
+  }
+
+  if (
+    raw.includes('500') ||
+    raw.includes('502') ||
+    raw.includes('503') ||
+    raw.includes('504') ||
+    lower.includes('overloaded') ||
+    lower.includes('unavailable')
+  ) {
+    return {
+      status: 503,
+      code: 'UPSTREAM_UNAVAILABLE',
+      message: `Layanan ${meta.label} sedang mengalami gangguan sementara. Silakan coba lagi beberapa saat lagi.`,
+    };
+  }
+
+  if (err instanceof SyntaxError || lower.includes('unexpected token') || lower.includes('json')) {
+    return {
+      status: 502,
+      code: 'INVALID_AI_FORMAT',
+      message: `Model "${modelName}" (${meta.label}) mengembalikan format jawaban yang tidak terbaca. Coba ulangi atau pilih model lain di Pengaturan AI.`,
+    };
+  }
+
   return {
     status: 500,
-    message: `Gagal memproses permintaan AI: ${raw.slice(0, 220)}`,
+    code: 'AI_ERROR',
+    message: `Gagal terhubung ke ${meta.label}${modelName ? ` (${modelName})` : ''}: ${raw.slice(0, 180)}`,
   };
 }
 
@@ -287,22 +415,92 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '8mb' }));
 
+  // --- Endpoint 0: Test AI Provider & Model Connection ---
+  app.post('/api/ai/test-connection', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const body = req.body as { provider?: unknown; model?: unknown };
+    const { provider, model } = sanitizeProviderAndModel(body.provider, body.model);
+    const meta = getProviderMeta(provider);
+    const startedAt = Date.now();
+
+    try {
+      if (provider === 'gemini') {
+        const ai = getGeminiClient();
+        const config: Record<string, unknown> = {
+          maxOutputTokens: 16,
+        };
+        if (model === 'gemini-4-hydrogen') {
+          config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+        }
+        await ai.models.generateContent({
+          model,
+          contents: 'Balas singkat hanya dengan kata: OK',
+          config,
+        });
+      } else {
+        const cfg = OPENAI_COMPAT_ENDPOINTS[provider];
+        const apiKey = process.env[cfg.envKey];
+        if (!apiKey) {
+          throw new Error(`ENV_KEY_MISSING:${cfg.envKey}`);
+        }
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        };
+        if (provider === 'openrouter') {
+          headers['HTTP-Referer'] = process.env.APP_URL || 'https://benihlab.app';
+          headers['X-Title'] = 'BenihLab';
+        }
+        const pingRes = await fetch(cfg.url, {
+          method: 'POST',
+          headers,
+          signal: AbortSignal.timeout(15000),
+          body: JSON.stringify({
+            model,
+            max_tokens: 8,
+            messages: [{ role: 'user', content: 'Reply with OK only.' }],
+          }),
+        });
+        if (!pingRes.ok) {
+          const errText = await pingRes.text().catch(() => '');
+          throw new Error(`Provider ${provider} HTTP ${pingRes.status}: ${errText.slice(0, 260)}`);
+        }
+      }
+
+      const latencyMs = Date.now() - startedAt;
+      res.json({
+        ok: true,
+        provider,
+        providerLabel: meta.label,
+        model,
+        latencyMs,
+        message: `Terhubung ke ${meta.label} (${model})`,
+      });
+    } catch (err) {
+      console.error('test-connection error:', err);
+      const mapped = mapAiError(err, { provider, model });
+      res.status(mapped.status).json({
+        ok: false,
+        code: mapped.code,
+        error: mapped.message,
+      });
+    }
+  });
+
   // --- Endpoint 1: Parse Receipt Image and/or Quick Natural Text into Structured Transactions ---
   app.post('/api/ai/parse-transactions', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const body = req.body as {
+      provider?: unknown;
+      model?: unknown;
+      text?: unknown;
+      imageBase64?: unknown;
+      imageMimeType?: unknown;
+      projectType?: unknown;
+      commodityName?: unknown;
+      yieldUnit?: unknown;
+      defaultDate?: unknown;
+    };
+    const { provider, model } = sanitizeProviderAndModel(body.provider, body.model);
     try {
-      const body = req.body as {
-        provider?: unknown;
-        model?: unknown;
-        text?: unknown;
-        imageBase64?: unknown;
-        imageMimeType?: unknown;
-        projectType?: unknown;
-        commodityName?: unknown;
-        yieldUnit?: unknown;
-        defaultDate?: unknown;
-      };
-
-      const { provider, model } = sanitizeProviderAndModel(body.provider, body.model);
       const text = typeof body.text === 'string' ? body.text.trim().slice(0, 2000) : '';
       const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
       const imageMimeType = typeof body.imageMimeType === 'string' ? body.imageMimeType.trim() : '';
@@ -474,38 +672,37 @@ Aturan ketat:
       });
     } catch (err) {
       console.error('parse-transactions error:', err);
-      const mapped = mapAiError(err);
-      res.status(mapped.status).json({ error: mapped.message });
+      const mapped = mapAiError(err, { provider, model });
+      res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
     }
   });
 
   // --- Endpoint 2: Audit Budget Variance & Generate BEP Profitability Strategy ---
   app.post('/api/ai/strategy-audit', requireFirebaseAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const body = req.body as {
+      provider?: unknown;
+      model?: unknown;
+      projectName?: unknown;
+      projectType?: unknown;
+      commodityName?: unknown;
+      landAreaSqm?: unknown;
+      yieldUnit?: unknown;
+      status?: unknown;
+      plannedBudget?: unknown;
+      totalExpense?: unknown;
+      totalIncome?: unknown;
+      netProfit?: unknown;
+      bepProgressPercent?: unknown;
+      estimatedYieldKg?: unknown;
+      estimatedPricePerKg?: unknown;
+      bepPricePerKg?: unknown;
+      bepYieldKg?: unknown;
+      safetyMarginPct?: unknown;
+      varianceRows?: unknown;
+      scenarios?: unknown;
+    };
+    const { provider, model } = sanitizeProviderAndModel(body.provider, body.model);
     try {
-      const body = req.body as {
-        provider?: unknown;
-        model?: unknown;
-        projectName?: unknown;
-        projectType?: unknown;
-        commodityName?: unknown;
-        landAreaSqm?: unknown;
-        yieldUnit?: unknown;
-        status?: unknown;
-        plannedBudget?: unknown;
-        totalExpense?: unknown;
-        totalIncome?: unknown;
-        netProfit?: unknown;
-        bepProgressPercent?: unknown;
-        estimatedYieldKg?: unknown;
-        estimatedPricePerKg?: unknown;
-        bepPricePerKg?: unknown;
-        bepYieldKg?: unknown;
-        safetyMarginPct?: unknown;
-        varianceRows?: unknown;
-        scenarios?: unknown;
-      };
-
-      const { provider, model } = sanitizeProviderAndModel(body.provider, body.model);
       const projectName = String(body.projectName ?? '').trim().slice(0, 120);
       if (!projectName) {
         res.status(400).json({ error: 'Data proyek tidak lengkap.' });
@@ -664,8 +861,8 @@ Aturan ketat:
       });
     } catch (err) {
       console.error('strategy-audit error:', err);
-      const mapped = mapAiError(err);
-      res.status(mapped.status).json({ error: mapped.message });
+      const mapped = mapAiError(err, { provider, model });
+      res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
     }
   });
 

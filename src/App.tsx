@@ -57,7 +57,10 @@ import { AiSettingsModal } from './components/AiSettingsModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { MobileQuickActionSheet } from './components/MobileQuickActionSheet';
 import { MobileProjectSheet } from './components/MobileProjectSheet';
-import { PWAInstallButton } from './components/PWAInstallButton';
+import {
+  MobilePWAInstallBanner,
+  PWAInstallButton,
+} from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import {
   getProviderDefinition,
@@ -685,6 +688,9 @@ export default function App() {
 
         {/* Main Viewport */}
         <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:py-6">
+          <MobilePWAInstallBanner
+            onInstalled={() => showToast('BenihLab berhasil dipasang ke perangkat.')}
+          />
           {loadingProjects && projects.length === 0 ? (
             <div className="space-y-4 animate-pulse">
               <div className="h-24 bg-[#EAEFE9] rounded-xl" />
