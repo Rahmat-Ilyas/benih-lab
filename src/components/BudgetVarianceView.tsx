@@ -16,6 +16,7 @@ interface BudgetVarianceViewProps {
   onSaveBudgetItem: (input: SaveBudgetItemInput) => Promise<void>;
   onDeleteBudgetItem: (id: string) => Promise<void>;
   onGoToCalculator: () => void;
+  onGoToStrategy: () => void;
 }
 
 const EXPENSE_CATS = CATEGORIES.filter((c) => c.forExpense);
@@ -27,6 +28,7 @@ export function BudgetVarianceView({
   onSaveBudgetItem,
   onDeleteBudgetItem,
   onGoToCalculator,
+  onGoToStrategy,
 }: BudgetVarianceViewProps) {
   const [showForm, setShowForm] = useState(false);
   const [editingItem, setEditingItem] = useState<BudgetItem | null>(null);
@@ -122,6 +124,13 @@ export function BudgetVarianceView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 no-print">
+          <button
+            type="button"
+            onClick={onGoToStrategy}
+            className="px-3.5 py-2 text-xs font-semibold text-[#1B5E3A] bg-[#EFF6F1] hover:bg-[#E1EFE5] border border-[#CBE0D1] rounded-lg transition-colors whitespace-nowrap"
+          >
+            Audit RAB &amp; BEP (AI)
+          </button>
           {project.type === 'pertanian' && (
             <button
               type="button"

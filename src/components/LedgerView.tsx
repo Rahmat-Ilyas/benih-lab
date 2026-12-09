@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Camera, Download, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import type { BudgetItem, Project, Transaction, TransactionKind } from '../types';
 import { formatDateID, formatIDR, formatNumber } from '../lib/calculations';
 import { CATEGORIES, getCategoryLabel } from '../lib/presets';
@@ -10,6 +10,7 @@ interface LedgerViewProps {
   budgetItems: BudgetItem[];
   transactions: Transaction[];
   onAddTx: (kind: TransactionKind) => void;
+  onOpenSmartEntry: () => void;
   onEditTx: (tx: Transaction) => void;
   onDeleteTx: (txId: string) => Promise<void>;
 }
@@ -19,6 +20,7 @@ export function LedgerView({
   budgetItems,
   transactions,
   onAddTx,
+  onOpenSmartEntry,
   onEditTx,
   onDeleteTx,
 }: LedgerViewProps) {
@@ -90,6 +92,14 @@ export function LedgerView({
           </button>
           {!isLocked && (
             <>
+              <button
+                type="button"
+                onClick={onOpenSmartEntry}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#18221B] bg-white hover:bg-[#F1F5F0] border border-[#1B5E3A]/40 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#1B5E3A]" />
+                Pindai Nota / Ketik Cepat
+              </button>
               <button
                 type="button"
                 onClick={() => onAddTx('pemasukan')}
@@ -286,7 +296,15 @@ export function LedgerView({
                 : 'Coba ubah kata kunci pencarian atau pilih kategori lain.'}
             </p>
             {transactions.length === 0 && !isLocked && (
-              <div className="pt-2">
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenSmartEntry}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#18221B] bg-[#F1F5F0] hover:bg-[#E3ECE2] rounded-lg transition-colors"
+                >
+                  <Camera className="w-3.5 h-3.5 text-[#1B5E3A]" />
+                  Pindai Nota / Ketik Cepat
+                </button>
                 <button
                   type="button"
                   onClick={() => onAddTx('pengeluaran')}

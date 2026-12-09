@@ -9,6 +9,7 @@ import {
   Menu,
   Plus,
   Scale,
+  Settings,
   Sprout,
   TrendingUp,
   X,
@@ -52,6 +53,13 @@ import { BudgetVarianceView } from './components/BudgetVarianceView';
 import { StrategyBepView } from './components/StrategyBepView';
 import { ProjectModal } from './components/ProjectModal';
 import { TransactionModal } from './components/TransactionModal';
+import { SmartReceiptModal } from './components/SmartReceiptModal';
+import { AiSettingsModal } from './components/AiSettingsModal';
+import {
+  getProviderDefinition,
+  loadAiSettings,
+  type AiUserSettings,
+} from './lib/aiConfig';
 
 const TAB_ITEMS: { id: WorkspaceTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'ringkasan', label: 'Ringkasan', icon: LayoutDashboard },
@@ -83,6 +91,9 @@ export default function App() {
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [txDefaultKind, setTxDefaultKind] = useState<TransactionKind>('pengeluaran');
+  const [smartModalOpen, setSmartModalOpen] = useState(false);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [aiSettings, setAiSettings] = useState<AiUserSettings>(() => loadAiSettings());
 
   const [creatingSample, setCreatingSample] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -290,6 +301,15 @@ export default function App() {
     await saveTransaction(user.uid, activeProject.id, input);
     await loadSubcollections(user.uid, activeProject.id);
     showToast(input.id ? 'Transaksi diperbarui.' : 'Transaksi berhasil dicatat.');
+  };
+
+  const handleSaveTransactionBatch = async (items: SaveTransactionInput[]) => {
+    if (!activeProject || items.length === 0) return;
+    for (const item of items) {
+      await saveTransaction(user.uid, activeProject.id, item);
+    }
+    await loadSubcollections(user.uid, activeProject.id);
+    showToast(`${items.length} transaksi dari nota/catatan AI berhasil dicatat.`);
   };
 
   const handleDeleteTransaction = async (txId: string) => {
@@ -516,15 +536,29 @@ export default function App() {
           </p>
           <p className="text-[11px] text-[#526357] truncate">{user.email}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => signOut(auth)}
-          title="Keluar akun"
-          className="p-2 text-[#526357] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg transition-colors shrink-0"
-          aria-label="Keluar akun"
-        >
-          <LogOut className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setAiSettingsOpen(true);
+              setMobileMenuOpen(false);
+            }}
+            title={`Pengaturan AI (${getProviderDefinition(aiSettings.provider).label} · ${aiSettings.model})`}
+            className="p-2 text-[#526357] hover:text-[#1B5E3A] hover:bg-[#EFF6F1] rounded-lg transition-colors"
+            aria-label="Pengaturan AI"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => signOut(auth)}
+            title="Keluar akun"
+            className="p-2 text-[#526357] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-lg transition-colors"
+            aria-label="Keluar akun"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -699,6 +733,7 @@ export default function App() {
                   budgetItems={activeSub.budgetItems}
                   transactions={activeSub.transactions}
                   onAddTx={openNewTransaction}
+                  onOpenSmartEntry={() => setSmartModalOpen(true)}
                   onEditTx={(tx) => {
                     setEditingTx(tx);
                     setTxDefaultKind(tx.kind);
@@ -722,6 +757,7 @@ export default function App() {
                   onSaveBudgetItem={handleSaveBudgetItem}
                   onDeleteBudgetItem={handleDeleteBudgetItem}
                   onGoToCalculator={() => setActiveTab('kalkulator')}
+                  onGoToStrategy={() => setActiveTab('strategi')}
                 />
               )}
               {activeTab === 'strategi' && (
@@ -748,18 +784,37 @@ export default function App() {
       />
 
       {activeProject && (
-        <TransactionModal
-          isOpen={txModalOpen}
-          project={activeProject}
-          editingTx={editingTx}
-          defaultKind={txDefaultKind}
-          onClose={() => {
-            setTxModalOpen(false);
-            setEditingTx(null);
-          }}
-          onSubmit={handleSaveTransaction}
-        />
+        <>
+          <TransactionModal
+            isOpen={txModalOpen}
+            project={activeProject}
+            editingTx={editingTx}
+            defaultKind={txDefaultKind}
+            onClose={() => {
+              setTxModalOpen(false);
+              setEditingTx(null);
+            }}
+            onSubmit={handleSaveTransaction}
+          />
+          <SmartReceiptModal
+            isOpen={smartModalOpen}
+            project={activeProject}
+            onClose={() => setSmartModalOpen(false)}
+            onSaveBatch={handleSaveTransactionBatch}
+          />
+        </>
       )}
+
+      <AiSettingsModal
+        isOpen={aiSettingsOpen}
+        onClose={() => setAiSettingsOpen(false)}
+        onSaved={(next) => {
+          setAiSettings(next);
+          showToast(
+            `Pengaturan AI disimpan (${getProviderDefinition(next.provider).label}).`
+          );
+        }}
+      />
 
       {/* Subtle Toast Notification */}
       {toastMsg && (

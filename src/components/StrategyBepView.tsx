@@ -13,10 +13,12 @@ import { RotateCcw } from 'lucide-react';
 import type { BudgetItem, Project, Transaction } from '../types';
 import {
   calculateBepScenarios,
+  computeBudgetVariance,
   computeProjectSummary,
   formatIDR,
   formatNumber,
 } from '../lib/calculations';
+import { AiStrategyAdvisorPanel } from './AiStrategyAdvisorPanel';
 
 interface StrategyBepViewProps {
   project: Project;
@@ -30,6 +32,10 @@ export function StrategyBepView({
   transactions,
 }: StrategyBepViewProps) {
   const summary = computeProjectSummary(project, transactions, budgetItems);
+  const varianceRows = useMemo(
+    () => computeBudgetVariance(budgetItems, transactions),
+    [budgetItems, transactions]
+  );
   const defaultCostBasis = Math.max(summary.plannedBudget, summary.totalExpense, 1000000);
   const defaultYield = project.estimatedYieldKg > 0 ? project.estimatedYieldKg : 1000;
   const defaultPrice = project.estimatedPricePerKg > 0 ? project.estimatedPricePerKg : 15000;
@@ -436,6 +442,21 @@ export function StrategyBepView({
           </table>
         </div>
       </div>
+
+      {/* AI Strategy & RAB Leakage Audit Panel */}
+      <AiStrategyAdvisorPanel
+        project={project}
+        plannedBudget={summary.plannedBudget}
+        totalExpense={summary.totalExpense}
+        totalIncome={summary.totalIncome}
+        netProfit={summary.netProfit}
+        bepProgressPercent={summary.bepProgressPercent}
+        bepPricePerKg={simulated.bepPricePerKg}
+        bepYieldKg={simulated.bepYieldKg}
+        safetyMarginPct={safetyMarginPct}
+        varianceRows={varianceRows}
+        scenarios={[...scenarios, simulated]}
+      />
     </div>
   );
 }
