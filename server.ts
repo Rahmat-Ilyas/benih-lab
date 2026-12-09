@@ -5,8 +5,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import { AiCredentialError, createAiCredentialStore, parseApiKey } from './server/aiCredentials.ts';
-import { DEFAULT_AI_SETTINGS, getProviderDefinition, isAiProvider, normalizeAiModel, type AiProviderId } from './src/lib/aiConfig.ts';
-import { AiTaskInputError, parseAuditTaskResult, parseReceiptTaskResult, prepareAuditTask, prepareReceiptTask, type AuditTaskInput, type ReceiptTaskInput } from './src/lib/aiTasks.ts';
+import { DEFAULT_AI_SETTINGS, getProviderDefinition, isAiProvider, normalizeAiModel, OPENAI_COMPAT_ENDPOINTS, type AiProviderId } from './src/lib/aiConfig.ts';
+import { AiTaskInputError, parseAuditTaskResult, parseReceiptTaskResult, prepareAuditTask, prepareReceiptTask, readAiResponseText, type AuditTaskInput, type ReceiptTaskInput } from './src/lib/aiTasks.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,12 +31,6 @@ try {
 }
 
 const aiCredentials = createAiCredentialStore(firebaseProjectId, firestoreDatabaseId);
-
-const OPENAI_COMPAT_ENDPOINTS = {
-  openai: 'https://api.openai.com/v1/chat/completions',
-  openrouter: 'https://openrouter.ai/api/v1/chat/completions',
-  groq: 'https://api.groq.com/openai/v1/chat/completions',
-};
 
 function getAiSelection(body: { provider?: unknown; model?: unknown }, res: Response) {
   const provider = body.provider ?? DEFAULT_AI_SETTINGS.provider;
@@ -96,6 +90,7 @@ async function callOpenAiCompatibleJson(params: {
     signal: AbortSignal.timeout(25000),
     body: JSON.stringify({
       model: params.model,
+      ...(params.provider === 'deepseek' ? { thinking: { type: 'disabled' } } : {}),
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: params.systemPrompt },
@@ -110,15 +105,9 @@ async function callOpenAiCompatibleJson(params: {
   }
 
   const data = (await response.json()) as {
-    choices?: { message?: { content?: string } }[];
+    choices?: { message?: { content?: unknown } }[];
   };
-  const content = data.choices?.[0]?.message?.content ?? '{}';
-  // Strip optional markdown code fences if a provider wraps JSON
-  return content
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/, '')
-    .trim();
+  return readAiResponseText(data.choices?.[0]?.message?.content) || '{}';
 }
 
 // Per-user in-memory rate limiter (25 requests / 5 minutes)
@@ -426,6 +415,7 @@ export async function createApp() {
           signal: AbortSignal.timeout(15000),
           body: JSON.stringify({
             model,
+            ...(provider === 'deepseek' ? { thinking: { type: 'disabled' } } : {}),
             ...(provider === 'openai' ? { max_completion_tokens: 128 } : { max_tokens: 128 }),
             messages: [{ role: 'user', content: 'Reply with OK only.' }],
           }),

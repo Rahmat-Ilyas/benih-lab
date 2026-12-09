@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Loader2, PlugZap, X } from 'lucide-react';
-import { getProviderDefinition, normalizeAiModel, saveAiSettings, type AiUserSettings } from '../lib/aiConfig';
+import { AI_PROVIDERS, getProviderDefinition, isAiProvider, loadAiSettings, normalizeAiModel, saveAiSettings, type AiProviderId, type AiUserSettings } from '../lib/aiConfig';
 import { loadActiveAiSettings } from '../lib/aiMode';
 import { MAX_AI_KEY_LENGTH, MAX_AI_PASSPHRASE_LENGTH, MIN_AI_PASSPHRASE_LENGTH } from '../lib/aiKeyEncryption';
 import {
@@ -21,12 +21,13 @@ interface BrowserAiSettingsModalProps {
 type KeyStatus = 'loading' | 'missing' | 'locked' | 'unlocked' | 'error';
 type Operation = 'save' | 'unlock' | 'delete' | 'test';
 
-const provider = getProviderDefinition('openrouter');
 const CUSTOM_MODEL = '__custom__';
 const fieldClass = 'w-full rounded-lg border border-[#D4DDD3] px-3 py-2 text-sm focus:border-[#1B5E3A] focus:outline-none';
 
 export function BrowserAiSettingsModal({ uid, onClose, onSaved }: BrowserAiSettingsModalProps) {
-  const [model, setModel] = useState(() => loadActiveAiSettings(uid).model);
+  const [initialSettings] = useState(() => loadActiveAiSettings(uid));
+  const [providerId, setProviderId] = useState<AiProviderId>(initialSettings.provider);
+  const [model, setModel] = useState(initialSettings.model);
   const [status, setStatus] = useState<KeyStatus>('loading');
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState<Operation | null>(null);
@@ -40,18 +41,19 @@ export function BrowserAiSettingsModal({ uid, onClose, onSaved }: BrowserAiSetti
   useEffect(() => {
     let active = true;
     setStatus('loading');
-    getBrowserAiKeyStatus(uid).then((next) => {
+    getBrowserAiKeyStatus(uid, providerId).then((next) => {
       if (active) setStatus(next);
     }).catch(() => {
       if (active) setStatus('error');
     });
     return () => { active = false; };
-  }, [uid, retry]);
+  }, [uid, providerId, retry]);
 
+  const provider = getProviderDefinition(providerId);
   const savingKey = status === 'missing' || replacing;
   const unlocking = status === 'locked' && !replacing;
-  const selectedModel = normalizeAiModel('openrouter', model);
-  const preset = provider.models.some((option) => option.id === model);
+  const selectedModel = normalizeAiModel(providerId, model);
+  const preset = provider.models.find((option) => option.id === model);
   const busyOrUnavailable = busy !== null || status === 'loading' || status === 'error';
 
   function clearDraft() {
@@ -59,6 +61,17 @@ export function BrowserAiSettingsModal({ uid, onClose, onSaved }: BrowserAiSetti
     setPassphrase('');
     setConfirmation('');
     setFeedback(null);
+  }
+
+  function changeProvider(value: string) {
+    if (!isAiProvider(value) || value === providerId) return;
+    const preferences = loadAiSettings(uid);
+    setProviderId(value);
+    setModel(preferences.models[value] ?? getProviderDefinition(value).defaultModel);
+    setStatus('loading');
+    setReplacing(false);
+    setConfirmDelete(false);
+    clearDraft();
   }
 
   async function run(operation: Operation, action: () => Promise<void>) {
@@ -80,12 +93,12 @@ export function BrowserAiSettingsModal({ uid, onClose, onSaved }: BrowserAiSetti
     void run(unlocking ? 'unlock' : 'save', async () => {
       if (savingKey) {
         if (passphrase !== confirmation) throw new Error('Ulangi kata sandi yang sama.');
-        await saveBrowserAiKey(uid, apiKey, passphrase);
+        await saveBrowserAiKey(uid, providerId, apiKey, passphrase);
       } else if (unlocking) {
-        await unlockBrowserAiKey(uid, passphrase);
+        await unlockBrowserAiKey(uid, providerId, passphrase);
       }
       clearDraft();
-      const next = { provider: 'openrouter' as const, model: selectedModel };
+      const next = { provider: providerId, model: selectedModel };
       saveAiSettings(uid, next);
       onSaved(next);
       onClose();
@@ -96,7 +109,7 @@ export function BrowserAiSettingsModal({ uid, onClose, onSaved }: BrowserAiSetti
     if (!selectedModel) return;
     void run('test', async () => {
       const result = await testAiConnection({
-        provider: 'openrouter',
+        provider: providerId,
         model: selectedModel,
         apiKey: savingKey ? apiKey : undefined,
       }, uid);
@@ -106,11 +119,11 @@ export function BrowserAiSettingsModal({ uid, onClose, onSaved }: BrowserAiSetti
 
   function handleDelete() {
     void run('delete', async () => {
-      await removeBrowserAiKey(uid);
+      await removeBrowserAiKey(uid, providerId);
       clearDraft();
       setConfirmDelete(false);
       setStatus('missing');
-      setFeedback({ type: 'success', text: 'API key OpenRouter telah dihapus dari akun ini.' });
+      setFeedback({ type: 'success', text: `API key ${provider.label} telah dihapus dari akun ini.` });
     });
   }
 
@@ -132,7 +145,7 @@ export function BrowserAiSettingsModal({ uid, onClose, onSaved }: BrowserAiSetti
         <header className="flex items-start justify-between border-b border-[#E2E8DF] px-6 py-4">
           <div>
             <h2 id="browser-ai-title" className="font-display text-base font-bold text-[#18221B]">Pengaturan AI</h2>
-            <p className="mt-1 text-xs text-[#526357]">OpenRouter untuk pindai nota dan audit BEP.</p>
+            <p className="mt-1 text-xs text-[#526357]">Pilih provider dan model untuk pindai nota dan audit BEP.</p>
           </div>
           <button type="button" aria-label="Tutup pengaturan" onClick={onClose} disabled={busy !== null}
             className="-mr-2 flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-[#526357] hover:bg-[#F1F5F0]">
@@ -141,6 +154,13 @@ export function BrowserAiSettingsModal({ uid, onClose, onSaved }: BrowserAiSetti
         </header>
 
         <form onSubmit={handleSubmit} className="space-y-4 overflow-y-auto p-6" autoComplete="off">
+          <label htmlFor="browser-ai-provider" className="block space-y-1.5 text-xs font-semibold text-[#18221B]">
+            Provider AI
+            <select id="browser-ai-provider" className={fieldClass} value={providerId} disabled={busy !== null}
+              onChange={(event) => changeProvider(event.target.value)}>
+              {AI_PROVIDERS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+            </select>
+          </label>
           <div className="rounded-lg border border-[#E2E8DF] bg-[#F8FAF7] px-3 py-2.5 text-xs text-[#526357]" aria-live="polite">
             {status === 'loading' && <span>Memuat status API key…</span>}
             {status === 'missing' && <span>API key belum tersimpan.</span>}
@@ -158,13 +178,13 @@ export function BrowserAiSettingsModal({ uid, onClose, onSaved }: BrowserAiSetti
             {savingKey && (
               <>
                 <label className="block space-y-1.5 font-semibold" htmlFor="browser-ai-key">
-                  API key OpenRouter
+                  API key {provider.label}
                   <input id="browser-ai-key" type="password" value={apiKey} required maxLength={MAX_AI_KEY_LENGTH}
                     onChange={(event) => { setApiKey(event.target.value); setFeedback(null); }} autoCapitalize="none" spellCheck={false}
-                    placeholder="sk-or-…" className={fieldClass} autoComplete="off" />
+                    className={fieldClass} autoComplete="off" />
                 </label>
-                <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer" className="inline-block font-medium text-[#1B5E3A] underline">
-                  Buat atau kelola API key OpenRouter
+                <a href={provider.keyUrl} target="_blank" rel="noopener noreferrer" className="inline-block font-medium text-[#1B5E3A] underline">
+                  Kelola API key {provider.label}
                 </a>
               </>
             )}
@@ -204,6 +224,7 @@ export function BrowserAiSettingsModal({ uid, onClose, onSaved }: BrowserAiSetti
                 <option value={CUSTOM_MODEL}>ID model kustom</option>
               </select>
             </label>
+            {preset && <p className="text-[#526357]">{preset.note}</p>}
             {!preset && (
               <label className="block space-y-1.5 font-semibold" htmlFor="browser-ai-custom-model">
                 ID model kustom
@@ -231,7 +252,7 @@ export function BrowserAiSettingsModal({ uid, onClose, onSaved }: BrowserAiSetti
                   </button>
                   {status === 'unlocked' && !replacing && (
                     <button type="button" className="text-[#1B5E3A] underline" disabled={busy !== null}
-                      onClick={() => { clearDraft(); lockBrowserAiKey(); setStatus('locked'); }}>
+                      onClick={() => { clearDraft(); lockBrowserAiKey(providerId); setStatus('locked'); }}>
                       Kunci
                     </button>
                   )}

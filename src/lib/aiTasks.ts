@@ -96,6 +96,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export function readAiResponseText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.filter(isRecord)
+    .filter((part) => part.thought !== true && (!part.type || part.type === 'text') && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('');
+}
+
 function isTransactionCategory(value: unknown): value is TransactionCategory {
   return typeof value === 'string' && VALID_CATEGORIES.has(value as TransactionCategory);
 }

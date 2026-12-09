@@ -15,15 +15,25 @@ service cloud.firestore {
 
     match /aiBrowserCredentials/{uid} {
       allow get, delete: if isVerifiedUser() && isOwner(uid);
-      allow create, update: if isVerifiedUser() && isOwner(uid) &&
-        incoming().keys().hasAll(['version', 'salt', 'iv', 'ciphertext']) &&
-        incoming().keys().hasOnly(['version', 'salt', 'iv', 'ciphertext']) &&
-        incoming().version is int && incoming().version == 1 &&
-        incoming().salt is string && incoming().salt.matches('^[a-zA-Z0-9+/]{22}==$') &&
-        incoming().iv is string && incoming().iv.matches('^[a-zA-Z0-9+/]{16}$') &&
-        incoming().ciphertext is string && incoming().ciphertext.size() >= 32 &&
-        incoming().ciphertext.size() <= 704 && incoming().ciphertext.size() % 4 == 0 &&
-        incoming().ciphertext.matches('^[a-zA-Z0-9+/]+={0,2}$');
+      allow create, update: if isVerifiedUser() && isOwner(uid) && isValidEncryptedAiKey(incoming());
+
+      match /providers/{provider} {
+        allow get, delete: if isVerifiedUser() && isOwner(uid) &&
+          provider in ['gemini', 'openai', 'groq', 'mistral', 'deepseek'];
+        allow create, update: if isVerifiedUser() && isOwner(uid) &&
+          provider in ['gemini', 'openai', 'groq', 'mistral', 'deepseek'] && isValidEncryptedAiKey(incoming());
+      }
+    }
+
+    function isValidEncryptedAiKey(data) {
+      return data.keys().hasAll(['version', 'salt', 'iv', 'ciphertext']) &&
+        data.keys().hasOnly(['version', 'salt', 'iv', 'ciphertext']) &&
+        data.version is int && data.version == 1 &&
+        data.salt is string && data.salt.matches('^[a-zA-Z0-9+/]{22}==$') &&
+        data.iv is string && data.iv.matches('^[a-zA-Z0-9+/]{16}$') &&
+        data.ciphertext is string && data.ciphertext.size() >= 32 &&
+        data.ciphertext.size() <= 704 && data.ciphertext.size() % 4 == 0 &&
+        data.ciphertext.matches('^[a-zA-Z0-9+/]+={0,2}$');
     }
 
     // --- Primitive Helpers ---

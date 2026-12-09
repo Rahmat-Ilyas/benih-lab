@@ -6,10 +6,10 @@ import type {
 import type { BepScenarioRow, CategoryVarianceRow } from './calculations';
 import { parseAuditTaskResult, parseReceiptTaskResult, prepareAuditTask, prepareReceiptTask, type ParseTransactionsResult, type ParsedReceiptTransaction, type StrategyAuditResult } from './aiTasks';
 export type { ParseTransactionsResult, ParsedReceiptTransaction, StrategyAuditResult } from './aiTasks';
-import { type AiCredentialStatuses, type AiProviderId } from './aiConfig';
+import { getProviderDefinition, type AiCredentialStatuses, type AiProviderId } from './aiConfig';
 import { USE_BROWSER_AI, loadActiveAiSettings } from './aiMode';
 import { getUnlockedBrowserAiKey, requireBrowserAiAccount } from './browserAiCredentials';
-import { requestOpenRouter } from './openRouterBrowser';
+import { requestBrowserAi } from './browserAiProvider';
 
 export interface AiConnectionTestResult {
   ok: boolean;
@@ -91,13 +91,15 @@ export async function testAiConnection(params: {
   apiKey?: string;
 }, uid: string): Promise<AiConnectionTestResult> {
   if (USE_BROWSER_AI) {
+    const { provider, model } = params;
     requireBrowserAiAccount(uid);
-    const apiKey = params.apiKey ?? await getUnlockedBrowserAiKey(uid);
+    const apiKey = params.apiKey ?? await getUnlockedBrowserAiKey(uid, provider);
+    const label = getProviderDefinition(provider).label;
     const startedAt = performance.now();
-    await requestOpenRouter({ apiKey, model: params.model, userPrompt: 'Balas hanya dengan kata OK.', test: true });
+    await requestBrowserAi({ provider, apiKey, model, userPrompt: 'Balas hanya dengan kata OK.', test: true });
     return {
-      ok: true, provider: 'openrouter', providerLabel: 'OpenRouter', model: params.model,
-      latencyMs: Math.round(performance.now() - startedAt), message: `Terhubung ke OpenRouter (${params.model})`,
+      ok: true, provider, providerLabel: label, model,
+      latencyMs: Math.round(performance.now() - startedAt), message: `Terhubung ke ${label} (${model})`,
     };
   }
   const res = await safeAiFetch('/api/ai/test-connection', {
@@ -192,9 +194,9 @@ export async function parseReceiptWithAi(params: {
   };
   if (USE_BROWSER_AI) {
     const task = prepareReceiptTask(body);
-    const apiKey = await getUnlockedBrowserAiKey(requireBrowserAiAccount());
-    const response = await requestOpenRouter({
-      model, apiKey, systemPrompt: task.instruction, userPrompt: task.userPrompt,
+    const apiKey = await getUnlockedBrowserAiKey(requireBrowserAiAccount(), provider);
+    const response = await requestBrowserAi({
+      provider, model, apiKey, systemPrompt: task.instruction, userPrompt: task.userPrompt,
       imageBase64: task.imageBase64, imageMimeType: task.imageMimeType,
     });
     return parseReceiptTaskResult(response, task);
@@ -266,8 +268,8 @@ export async function runStrategyAuditWithAi(params: {
   };
   if (USE_BROWSER_AI) {
     const task = prepareAuditTask(body);
-    const apiKey = await getUnlockedBrowserAiKey(requireBrowserAiAccount());
-    const response = await requestOpenRouter({ model, apiKey, systemPrompt: task.systemInstruction, userPrompt: task.userPrompt });
+    const apiKey = await getUnlockedBrowserAiKey(requireBrowserAiAccount(), provider);
+    const response = await requestBrowserAi({ provider, model, apiKey, systemPrompt: task.systemInstruction, userPrompt: task.userPrompt });
     return parseAuditTaskResult(response);
   }
   const res = await safeAiFetch('/api/ai/strategy-audit', body);

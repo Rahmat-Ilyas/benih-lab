@@ -1,4 +1,12 @@
-export type AiProviderId = 'gemini' | 'openai' | 'openrouter' | 'groq';
+export type AiProviderId = 'gemini' | 'openai' | 'openrouter' | 'groq' | 'mistral' | 'deepseek';
+
+export const OPENAI_COMPAT_ENDPOINTS = {
+  openai: 'https://api.openai.com/v1/chat/completions',
+  openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+  groq: 'https://api.groq.com/openai/v1/chat/completions',
+  mistral: 'https://api.mistral.ai/v1/chat/completions',
+  deepseek: 'https://api.deepseek.com/chat/completions',
+} satisfies Record<Exclude<AiProviderId, 'gemini'>, string>;
 
 export interface AiModelOption {
   id: string;
@@ -10,6 +18,7 @@ export interface AiProviderDefinition {
   id: AiProviderId;
   label: string;
   defaultModel: string;
+  keyUrl: string;
   models: AiModelOption[];
 }
 
@@ -17,6 +26,7 @@ export const AI_PROVIDERS: AiProviderDefinition[] = [
   {
     id: 'gemini',
     label: 'Google Gemini',
+    keyUrl: 'https://aistudio.google.com/api-keys',
     defaultModel: 'gemini-3.1-flash-lite',
     models: [
       {
@@ -34,6 +44,7 @@ export const AI_PROVIDERS: AiProviderDefinition[] = [
   {
     id: 'openai',
     label: 'OpenAI',
+    keyUrl: 'https://platform.openai.com/api-keys',
     defaultModel: 'gpt-4o-mini',
     models: [
       {
@@ -51,6 +62,7 @@ export const AI_PROVIDERS: AiProviderDefinition[] = [
   {
     id: 'openrouter',
     label: 'OpenRouter',
+    keyUrl: 'https://openrouter.ai/settings/keys',
     defaultModel: 'google/gemini-3.5-flash-lite',
     models: [
       {
@@ -73,6 +85,7 @@ export const AI_PROVIDERS: AiProviderDefinition[] = [
   {
     id: 'groq',
     label: 'Groq',
+    keyUrl: 'https://console.groq.com/keys',
     defaultModel: 'qwen/qwen3.8-27b',
     models: [
       {
@@ -85,6 +98,25 @@ export const AI_PROVIDERS: AiProviderDefinition[] = [
         label: 'Llama 3.3 70B Versatile',
         note: 'Kuat untuk audit RAB & strategi BEP (teks)',
       },
+    ],
+  },
+  {
+    id: 'mistral',
+    label: 'Mistral AI',
+    keyUrl: 'https://console.mistral.ai/api-keys',
+    defaultModel: 'mistral-small-latest',
+    models: [
+      { id: 'mistral-small-latest', label: 'Mistral Small', note: 'Untuk teks, foto nota, dan hasil JSON' },
+    ],
+  },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    keyUrl: 'https://platform.deepseek.com/api_keys',
+    defaultModel: 'deepseek-flash',
+    models: [
+      { id: 'deepseek-flash', label: 'DeepSeek Flash', note: 'Untuk teks, foto nota, dan hasil JSON' },
+      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', note: 'Untuk audit RAB dan analisis BEP berbasis teks' },
     ],
   },
 ];

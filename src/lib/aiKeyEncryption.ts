@@ -1,3 +1,5 @@
+import { getProviderDefinition, type AiProviderId } from './aiConfig.ts';
+
 export interface EncryptedAiKey {
   version: 1;
   salt: string;
@@ -30,10 +32,13 @@ export function isEncryptedAiKey(value: unknown): value is EncryptedAiKey {
     typeof iv === 'string' && /^[A-Za-z0-9+/]{16}$/.test(iv) && isBase64(ciphertext, 32, 704);
 }
 
-export function validateOpenRouterKey(value: string): string {
+export function validateBrowserAiKey(provider: AiProviderId, value: string): string {
   const apiKey = value.trim();
-  if (apiKey.length < 12 || apiKey.length > MAX_AI_KEY_LENGTH || !/^sk-or-[A-Za-z0-9_-]+$/.test(apiKey)) {
-    throw new Error('Masukkan API key OpenRouter yang lengkap. Key dimulai dengan sk-or-.');
+  if (apiKey.length < 8 || apiKey.length > MAX_AI_KEY_LENGTH || !/^[!-~]+$/.test(apiKey)) {
+    throw new Error(`Masukkan API key ${getProviderDefinition(provider).label} yang lengkap.`);
+  }
+  if (provider === 'openrouter' && !/^sk-or-[A-Za-z0-9_-]+$/.test(apiKey)) {
+    throw new Error('API key OpenRouter dimulai dengan sk-or-.');
   }
   return apiKey;
 }
@@ -49,31 +54,33 @@ async function deriveKey(passphrase: string, salt: Uint8Array<ArrayBuffer>, usag
   );
 }
 
-function encryptionParams(uid: string, iv: Uint8Array<ArrayBuffer>): AesGcmParams {
-  return { name: 'AES-GCM', iv, tagLength: 128, additionalData: encoder.encode(JSON.stringify(['benihlab-openrouter-v1', uid])) };
+function encryptionParams(uid: string, provider: AiProviderId, iv: Uint8Array<ArrayBuffer>): AesGcmParams {
+  // Existing OpenRouter keys were encrypted with this exact context.
+  const purpose = provider === 'openrouter' ? 'benihlab-openrouter-v1' : `benihlab-${provider}-v1`;
+  return { name: 'AES-GCM', iv, tagLength: 128, additionalData: encoder.encode(JSON.stringify([purpose, uid])) };
 }
 
-export async function encryptAiKey(uid: string, value: string, passphrase: string): Promise<EncryptedAiKey> {
-  const apiKey = validateOpenRouterKey(value);
+export async function encryptAiKey(uid: string, provider: AiProviderId, value: string, passphrase: string): Promise<EncryptedAiKey> {
+  const apiKey = validateBrowserAiKey(provider, value);
   if (passphrase.trim().length < MIN_AI_PASSPHRASE_LENGTH || passphrase.length > MAX_AI_PASSPHRASE_LENGTH) {
     throw new Error(`Gunakan kata sandi khusus sepanjang ${MIN_AI_PASSPHRASE_LENGTH} hingga ${MAX_AI_PASSPHRASE_LENGTH} karakter.`);
   }
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(passphrase, salt, 'encrypt');
-  const encrypted = await crypto.subtle.encrypt(encryptionParams(uid, iv), key, encoder.encode(apiKey));
+  const encrypted = await crypto.subtle.encrypt(encryptionParams(uid, provider, iv), key, encoder.encode(apiKey));
   return { version: 1, salt: encodeBase64(salt), iv: encodeBase64(iv), ciphertext: encodeBase64(new Uint8Array(encrypted)) };
 }
 
-export async function decryptAiKey(uid: string, encrypted: EncryptedAiKey, passphrase: string): Promise<string> {
+export async function decryptAiKey(uid: string, provider: AiProviderId, encrypted: EncryptedAiKey, passphrase: string): Promise<string> {
   if (!isEncryptedAiKey(encrypted)) throw new Error('Data API key tidak dapat dibaca. Simpan kembali API key Anda.');
   if (!passphrase.length || passphrase.length > MAX_AI_PASSPHRASE_LENGTH) throw new Error('Masukkan kata sandi API key Anda.');
   try {
     const key = await deriveKey(passphrase, decodeBase64(encrypted.salt), 'decrypt');
     const decrypted = await crypto.subtle.decrypt(
-      encryptionParams(uid, decodeBase64(encrypted.iv)), key, decodeBase64(encrypted.ciphertext),
+      encryptionParams(uid, provider, decodeBase64(encrypted.iv)), key, decodeBase64(encrypted.ciphertext),
     );
-    return validateOpenRouterKey(new TextDecoder().decode(decrypted));
+    return validateBrowserAiKey(provider, new TextDecoder().decode(decrypted));
   } catch {
     throw new Error('Kata sandi salah atau data API key rusak.');
   }
