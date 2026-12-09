@@ -329,63 +329,124 @@ export function BudgetVarianceView({
         </div>
 
         {varianceRows.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#E2E8DF] bg-[#F8FAF7] text-[11px] font-semibold text-[#526357]">
-                  <th className="py-2.5 px-5">Kategori Biaya</th>
-                  <th className="py-2.5 px-4 text-right">Rencana RAB</th>
-                  <th className="py-2.5 px-4 text-right">Realisasi</th>
-                  <th className="py-2.5 px-4 text-right">Sisa / Selisih</th>
-                  <th className="py-2.5 px-4 w-44">Serapan</th>
-                  <th className="py-2.5 px-5 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EFF4EE] text-sm">
-                {varianceRows.map((row) => (
-                  <tr key={row.category} className="hover:bg-[#F8FAF7]">
-                    <td className="py-3 px-5 font-medium text-[#18221B] whitespace-nowrap">
+          <>
+            {/* Mobile Variance Rows */}
+            <div className="md:hidden divide-y divide-[#EFF4EE]">
+              {varianceRows.map((row) => (
+                <div key={row.category} className="px-4 py-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-[#18221B] truncate">
                       {row.label}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono-num text-xs text-[#526357] whitespace-nowrap">
-                      {formatIDR(row.planned)}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono-num text-xs font-semibold text-[#18221B] whitespace-nowrap">
-                      {formatIDR(row.actual)}
-                    </td>
-                    <td
-                      className={`py-3 px-4 text-right font-mono-num text-xs font-semibold whitespace-nowrap ${
-                        row.variance >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'
-                      }`}
-                    >
-                      {row.variance >= 0 ? '+' : ''}
-                      {formatIDR(row.variance)}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1 h-1.5 bg-[#EFF4EE] rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${barColor(row.status)}`}
-                            style={{ width: `${Math.min(100, Math.max(0, row.utilizationPct))}%` }}
-                          />
-                        </div>
-                        <span className="font-mono-num text-[11px] text-[#526357] w-11 text-right">
-                          {formatNumber(row.utilizationPct, 0)}%
-                        </span>
-                      </div>
-                    </td>
-                    <td
-                      className={`py-3 px-5 text-right text-xs font-semibold whitespace-nowrap ${statusColor(
+                    </p>
+                    <span
+                      className={`text-xs font-semibold whitespace-nowrap ${statusColor(
                         row.status
                       )}`}
                     >
                       {row.statusLabel}
-                    </td>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 h-2 bg-[#EFF4EE] rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${barColor(row.status)}`}
+                        style={{
+                          width: `${Math.min(100, Math.max(0, row.utilizationPct))}%`,
+                        }}
+                      />
+                    </div>
+                    <span className="font-mono-num text-[11px] font-semibold text-[#526357] w-10 text-right">
+                      {formatNumber(row.utilizationPct, 0)}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-0.5 text-[11px]">
+                    <div>
+                      <p className="text-[#526357]">RAB</p>
+                      <p className="font-mono-num font-medium text-[#18221B]">
+                        {formatIDR(row.planned)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[#526357]">Realisasi</p>
+                      <p className="font-mono-num font-semibold text-[#18221B]">
+                        {formatIDR(row.actual)}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[#526357]">Selisih</p>
+                      <p
+                        className={`font-mono-num font-semibold ${
+                          row.variance >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                        }`}
+                      >
+                        {row.variance >= 0 ? '+' : ''}
+                        {formatIDR(row.variance)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Variance Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E2E8DF] bg-[#F8FAF7] text-[11px] font-semibold text-[#526357]">
+                    <th className="py-2.5 px-5">Kategori Biaya</th>
+                    <th className="py-2.5 px-4 text-right">Rencana RAB</th>
+                    <th className="py-2.5 px-4 text-right">Realisasi</th>
+                    <th className="py-2.5 px-4 text-right">Sisa / Selisih</th>
+                    <th className="py-2.5 px-4 w-44">Serapan</th>
+                    <th className="py-2.5 px-5 text-right">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#EFF4EE] text-sm">
+                  {varianceRows.map((row) => (
+                    <tr key={row.category} className="hover:bg-[#F8FAF7]">
+                      <td className="py-3 px-5 font-medium text-[#18221B] whitespace-nowrap">
+                        {row.label}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num text-xs text-[#526357] whitespace-nowrap">
+                        {formatIDR(row.planned)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num text-xs font-semibold text-[#18221B] whitespace-nowrap">
+                        {formatIDR(row.actual)}
+                      </td>
+                      <td
+                        className={`py-3 px-4 text-right font-mono-num text-xs font-semibold whitespace-nowrap ${
+                          row.variance >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                        }`}
+                      >
+                        {row.variance >= 0 ? '+' : ''}
+                        {formatIDR(row.variance)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1.5 bg-[#EFF4EE] rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${barColor(row.status)}`}
+                              style={{ width: `${Math.min(100, Math.max(0, row.utilizationPct))}%` }}
+                            />
+                          </div>
+                          <span className="font-mono-num text-[11px] text-[#526357] w-11 text-right">
+                            {formatNumber(row.utilizationPct, 0)}%
+                          </span>
+                        </div>
+                      </td>
+                      <td
+                        className={`py-3 px-5 text-right text-xs font-semibold whitespace-nowrap ${statusColor(
+                          row.status
+                        )}`}
+                      >
+                        {row.statusLabel}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         ) : (
           <div className="px-6 py-10 text-center text-xs text-[#526357]">
             Belum ada data anggaran maupun realisasi pengeluaran.
@@ -402,74 +463,128 @@ export function BudgetVarianceView({
         </div>
 
         {budgetItems.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#E2E8DF] bg-[#F8FAF7] text-[11px] font-semibold text-[#526357]">
-                  <th className="py-2.5 px-5">Pos Anggaran</th>
-                  <th className="py-2.5 px-4">Kategori</th>
-                  <th className="py-2.5 px-4 text-right">Volume</th>
-                  <th className="py-2.5 px-4 text-right">Harga Satuan</th>
-                  <th className="py-2.5 px-4 text-right">Anggaran</th>
-                  {!isLocked && <th className="py-2.5 px-4 text-right no-print">Aksi</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EFF4EE] text-sm">
-                {budgetItems.map((item) => (
-                  <tr key={item.id} className="hover:bg-[#F8FAF7]">
-                    <td className="py-2.5 px-5">
-                      <p className="font-medium text-[#18221B] text-sm">{item.itemName}</p>
-                      {item.notes && (
-                        <p className="text-xs text-[#526357] mt-0.5">{item.notes}</p>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-4 text-xs text-[#526357] whitespace-nowrap">
-                      {getCategoryLabel(item.category)}
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-mono-num text-xs text-[#526357] whitespace-nowrap">
-                      {formatNumber(item.quantity, 1)} {item.unit}
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-mono-num text-xs text-[#526357] whitespace-nowrap">
-                      {formatIDR(item.unitPrice)}
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-mono-num text-sm font-semibold text-[#18221B] whitespace-nowrap">
+          <>
+            {/* Mobile RAB Tap List */}
+            <div className="md:hidden divide-y divide-[#EFF4EE]">
+              {budgetItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center gap-3 px-4 py-3.5 min-h-[64px] active:bg-[#F8FAF7] transition-colors"
+                >
+                  <button
+                    type="button"
+                    disabled={isLocked}
+                    onClick={() => !isLocked && openEdit(item)}
+                    className="flex-1 min-w-0 text-left disabled:cursor-default"
+                  >
+                    <p className="text-sm font-semibold text-[#18221B] truncate">
+                      {item.itemName}
+                    </p>
+                    <div className="flex items-center gap-1.5 text-[11px] text-[#526357] mt-0.5 truncate">
+                      <span>{getCategoryLabel(item.category)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono-num">
+                        {formatNumber(item.quantity, 1)} {item.unit} × {formatIDR(item.unitPrice)}
+                      </span>
+                    </div>
+                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <p className="font-mono-num text-sm font-bold text-[#18221B] whitespace-nowrap">
                       {formatIDR(item.plannedAmount)}
-                    </td>
+                    </p>
                     {!isLocked && (
-                      <td className="py-2.5 px-4 text-right whitespace-nowrap no-print">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openEdit(item)}
-                            className="p-1.5 text-[#526357] hover:text-[#18221B] hover:bg-[#EFF4EE] rounded-md"
-                            aria-label="Edit pos RAB"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={deletingId === item.id}
-                            onClick={async () => {
-                              setDeletingId(item.id);
-                              try {
-                                await onDeleteBudgetItem(item.id);
-                              } finally {
-                                setDeletingId(null);
-                              }
-                            }}
-                            className="p-1.5 text-[#526357] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md disabled:opacity-50"
-                            aria-label="Hapus pos RAB"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
+                      <button
+                        type="button"
+                        disabled={deletingId === item.id}
+                        onClick={async () => {
+                          setDeletingId(item.id);
+                          try {
+                            await onDeleteBudgetItem(item.id);
+                          } finally {
+                            setDeletingId(null);
+                          }
+                        }}
+                        className="min-w-[40px] min-h-[40px] flex items-center justify-center -mr-1.5 text-[#526357] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-xl disabled:opacity-50 no-print"
+                        aria-label="Hapus pos RAB"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop RAB Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E2E8DF] bg-[#F8FAF7] text-[11px] font-semibold text-[#526357]">
+                    <th className="py-2.5 px-5">Pos Anggaran</th>
+                    <th className="py-2.5 px-4">Kategori</th>
+                    <th className="py-2.5 px-4 text-right">Volume</th>
+                    <th className="py-2.5 px-4 text-right">Harga Satuan</th>
+                    <th className="py-2.5 px-4 text-right">Anggaran</th>
+                    {!isLocked && <th className="py-2.5 px-4 text-right no-print">Aksi</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#EFF4EE] text-sm">
+                  {budgetItems.map((item) => (
+                    <tr key={item.id} className="hover:bg-[#F8FAF7]">
+                      <td className="py-2.5 px-5">
+                        <p className="font-medium text-[#18221B] text-sm">{item.itemName}</p>
+                        {item.notes && (
+                          <p className="text-xs text-[#526357] mt-0.5">{item.notes}</p>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-4 text-xs text-[#526357] whitespace-nowrap">
+                        {getCategoryLabel(item.category)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono-num text-xs text-[#526357] whitespace-nowrap">
+                        {formatNumber(item.quantity, 1)} {item.unit}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono-num text-xs text-[#526357] whitespace-nowrap">
+                        {formatIDR(item.unitPrice)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono-num text-sm font-semibold text-[#18221B] whitespace-nowrap">
+                        {formatIDR(item.plannedAmount)}
+                      </td>
+                      {!isLocked && (
+                        <td className="py-2.5 px-4 text-right whitespace-nowrap no-print">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEdit(item)}
+                              className="p-1.5 text-[#526357] hover:text-[#18221B] hover:bg-[#EFF4EE] rounded-md"
+                              aria-label="Edit pos RAB"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingId === item.id}
+                              onClick={async () => {
+                                setDeletingId(item.id);
+                                try {
+                                  await onDeleteBudgetItem(item.id);
+                                } finally {
+                                  setDeletingId(null);
+                                }
+                              }}
+                              className="p-1.5 text-[#526357] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md disabled:opacity-50"
+                              aria-label="Hapus pos RAB"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         ) : (
           <div className="px-6 py-10 text-center text-xs text-[#526357]">
             Belum ada rincian pos RAB. Tambahkan secara manual atau terapkan otomatis dari Kalkulator Agronomi.

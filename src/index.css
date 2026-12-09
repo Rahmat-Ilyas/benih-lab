@@ -19,6 +19,7 @@
     font-family: var(--font-sans);
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
+    -webkit-tap-highlight-color: transparent;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -33,6 +34,10 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* Custom thin scrollbars for dense data tables */

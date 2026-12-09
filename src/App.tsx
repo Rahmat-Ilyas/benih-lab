@@ -3,16 +3,15 @@ import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   FolderKanban,
   LayoutDashboard,
   LogOut,
-  Menu,
   Plus,
   Scale,
   Settings,
   Sprout,
   TrendingUp,
-  X,
 } from 'lucide-react';
 import { auth } from './firebase';
 import type {
@@ -55,6 +54,11 @@ import { ProjectModal } from './components/ProjectModal';
 import { TransactionModal } from './components/TransactionModal';
 import { SmartReceiptModal } from './components/SmartReceiptModal';
 import { AiSettingsModal } from './components/AiSettingsModal';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { MobileQuickActionSheet } from './components/MobileQuickActionSheet';
+import { MobileProjectSheet } from './components/MobileProjectSheet';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import {
   getProviderDefinition,
   loadAiSettings,
@@ -84,7 +88,8 @@ export default function App() {
   >({});
   const [loadingSubData, setLoadingSubData] = useState(false);
 
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [projectSheetOpen, setProjectSheetOpen] = useState(false);
+  const [quickActionOpen, setQuickActionOpen] = useState(false);
   const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
 
@@ -207,7 +212,12 @@ export default function App() {
   }
 
   if (!user) {
-    return <SignInScreen />;
+    return (
+      <>
+        <SignInScreen />
+        <OfflineIndicator />
+      </>
+    );
   }
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
@@ -393,10 +403,7 @@ export default function App() {
       <div className="h-14 px-5 flex items-center justify-between border-b border-[#E2E8DF] shrink-0">
         <button
           type="button"
-          onClick={() => {
-            setActiveProjectId(null);
-            setMobileMenuOpen(false);
-          }}
+          onClick={() => setActiveProjectId(null)}
           className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-[#18221B] whitespace-nowrap"
         >
           <img
@@ -410,26 +417,15 @@ export default function App() {
           />
           BenihLab
         </button>
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden p-1.5 text-[#526357] hover:text-[#18221B]"
-          aria-label="Tutup menu"
-        >
-          <X className="w-4 h-4" />
-        </button>
       </div>
 
       {/* Scrollable Nav */}
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
         {/* Portfolio Link */}
-        <div>
+        <div className="space-y-1.5">
           <button
             type="button"
-            onClick={() => {
-              setActiveProjectId(null);
-              setMobileMenuOpen(false);
-            }}
+            onClick={() => setActiveProjectId(null)}
             className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
               activeProjectId === null
                 ? 'bg-[#EFF6F1] text-[#1B5E3A]'
@@ -439,6 +435,10 @@ export default function App() {
             <FolderKanban className="w-4 h-4 shrink-0" />
             <span>Semua Proyek ({projects.length})</span>
           </button>
+          <PWAInstallButton
+            variant="sidebar"
+            onInstalled={() => showToast('BenihLab berhasil dipasang ke perangkat.')}
+          />
         </div>
 
         {/* Project Navigation Tabs (when a project is selected) */}
@@ -455,10 +455,7 @@ export default function App() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      setMobileMenuOpen(false);
-                    }}
+                    onClick={() => setActiveTab(item.id)}
                     className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                       isActive
                         ? 'bg-[#1B5E3A] text-white'
@@ -485,7 +482,6 @@ export default function App() {
               onClick={() => {
                 setEditingProject(null);
                 setProjectModalOpen(true);
-                setMobileMenuOpen(false);
               }}
               className="text-xs font-semibold text-[#1B5E3A] hover:underline whitespace-nowrap"
             >
@@ -500,10 +496,7 @@ export default function App() {
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => {
-                    setActiveProjectId(p.id);
-                    setMobileMenuOpen(false);
-                  }}
+                  onClick={() => setActiveProjectId(p.id)}
                   className={`w-full text-left px-3 py-2 rounded-lg transition-colors ${
                     selected
                       ? 'bg-[#EFF6F1] text-[#18221B]'
@@ -539,10 +532,7 @@ export default function App() {
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              setAiSettingsOpen(true);
-              setMobileMenuOpen(false);
-            }}
+            onClick={() => setAiSettingsOpen(true)}
             title={`Pengaturan AI (${getProviderDefinition(aiSettings.provider).label} · ${aiSettings.model})`}
             className="p-2 text-[#526357] hover:text-[#1B5E3A] hover:bg-[#EFF6F1] rounded-lg transition-colors"
             aria-label="Pengaturan AI"
@@ -570,70 +560,91 @@ export default function App() {
         {sidebarContent}
       </aside>
 
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden flex no-print">
-          <div className="w-72 max-w-[85vw] h-full">{sidebarContent}</div>
-          <div
-            className="flex-1 bg-black/40"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-        </div>
-      )}
-
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Contextual Top Bar */}
-        <header className="h-14 bg-white border-b border-[#E2E8DF] px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20 no-print">
-          <div className="flex items-center gap-3 min-w-0">
+        {/* Contextual Top Bar (Compact 52px App Bar on Mobile, 56px Breadcrumb Header on Desktop) */}
+        <header className="h-[52px] lg:h-14 bg-white/95 backdrop-blur-md border-b border-[#E2E8DF] px-3.5 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20 no-print">
+          {/* Mobile Project Switcher Trigger */}
+          <button
+            type="button"
+            onClick={() => setProjectSheetOpen(true)}
+            className="lg:hidden min-h-[44px] flex items-center gap-2.5 pr-2 py-1 rounded-xl hover:bg-[#F1F5F0] active:scale-[0.98] transition-transform min-w-0"
+            aria-label="Pilih proyek atau buka menu akun"
+          >
+            <img
+              src="/src/assets/images/logo_benihlab_1796780856249.jpg"
+              alt="Logo BenihLab"
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.src = '/benihlab-logo.svg';
+              }}
+              className="w-7 h-7 rounded-lg object-cover border border-[#E2E8DF] bg-white shrink-0"
+            />
+            <div className="text-left min-w-0">
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="font-display text-sm font-bold text-[#18221B] truncate max-w-[175px] sm:max-w-[260px]">
+                  {activeProject ? activeProject.name : 'BenihLab'}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-[#526357] shrink-0" />
+              </div>
+              <p className="text-[11px] text-[#526357] truncate leading-none mt-0.5">
+                {activeProject ? activeTabLabel : `Semua Proyek (${projects.length})`}
+              </p>
+            </div>
+          </button>
+
+          {/* Desktop Breadcrumb */}
+          <div className="hidden lg:flex items-center gap-2 text-xs text-[#526357] min-w-0">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-1.5 text-[#526357] hover:text-[#18221B] rounded-lg hover:bg-[#F1F5F0]"
-              aria-label="Buka navigasi"
+              onClick={() => setActiveProjectId(null)}
+              className="hover:text-[#18221B] whitespace-nowrap shrink-0"
             >
-              <Menu className="w-5 h-5" />
+              Portofolio
             </button>
-            <div className="flex items-center gap-2 text-xs text-[#526357] min-w-0">
-              <button
-                type="button"
-                onClick={() => setActiveProjectId(null)}
-                className="hover:text-[#18221B] whitespace-nowrap shrink-0"
-              >
-                Portofolio
-              </button>
-              {activeProject ? (
-                <>
-                  <span aria-hidden="true">/</span>
-                  <span className="font-semibold text-[#18221B] truncate max-w-[160px] sm:max-w-xs">
-                    {activeProject.name}
-                  </span>
-                  <span className="hidden sm:inline" aria-hidden="true">/</span>
-                  <span className="hidden sm:inline whitespace-nowrap shrink-0">
-                    {activeTabLabel}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span aria-hidden="true">/</span>
-                  <span className="font-semibold text-[#18221B] whitespace-nowrap">
-                    Semua Proyek
-                  </span>
-                </>
-              )}
-            </div>
+            {activeProject ? (
+              <>
+                <span aria-hidden="true">/</span>
+                <span className="font-semibold text-[#18221B] truncate max-w-xs">
+                  {activeProject.name}
+                </span>
+                <span aria-hidden="true">/</span>
+                <span className="whitespace-nowrap shrink-0">
+                  {activeTabLabel}
+                </span>
+              </>
+            ) : (
+              <>
+                <span aria-hidden="true">/</span>
+                <span className="font-semibold text-[#18221B] whitespace-nowrap">
+                  Semua Proyek
+                </span>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             {activeProject && activeProject.status !== 'selesai' ? (
-              <button
-                type="button"
-                onClick={() => openNewTransaction('pengeluaran')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1B5E3A] hover:bg-[#14472C] rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Catat Transaksi
-              </button>
+              <>
+                {/* Mobile: opens tactile Quick Action Sheet (AI Scan / Expense / Income) */}
+                <button
+                  type="button"
+                  onClick={() => setQuickActionOpen(true)}
+                  className="lg:hidden inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 text-xs font-semibold text-white bg-[#1B5E3A] hover:bg-[#14472C] active:scale-95 rounded-xl transition-transform whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  Catat
+                </button>
+                {/* Desktop: direct transaction modal */}
+                <button
+                  type="button"
+                  onClick={() => openNewTransaction('pengeluaran')}
+                  className="hidden lg:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1B5E3A] hover:bg-[#14472C] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Catat Transaksi
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -641,7 +652,7 @@ export default function App() {
                   setEditingProject(null);
                   setProjectModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1B5E3A] hover:bg-[#14472C] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 min-h-[38px] lg:min-h-0 px-3.5 py-2 text-xs font-semibold text-white bg-[#1B5E3A] hover:bg-[#14472C] active:scale-95 lg:active:scale-100 rounded-xl lg:rounded-lg transition-all whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Proyek Baru
@@ -673,7 +684,7 @@ export default function App() {
         </div>
 
         {/* Main Viewport */}
-        <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:py-6">
           {loadingProjects && projects.length === 0 ? (
             <div className="space-y-4 animate-pulse">
               <div className="h-24 bg-[#EAEFE9] rounded-xl" />
@@ -816,11 +827,60 @@ export default function App() {
         }}
       />
 
+      {/* Mobile Bottom Navigation & Interactive Bottom Sheets */}
+      <MobileBottomNav
+        activeProject={activeProject}
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          setActiveTab(tab);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenNewProject={() => {
+          setEditingProject(null);
+          setProjectModalOpen(true);
+        }}
+        onOpenProjectSheet={() => setProjectSheetOpen(true)}
+      />
+
+      <MobileQuickActionSheet
+        isOpen={quickActionOpen}
+        project={activeProject}
+        onClose={() => setQuickActionOpen(false)}
+        onOpenSmartEntry={() => setSmartModalOpen(true)}
+        onOpenNewTx={openNewTransaction}
+        onOpenNewProject={() => {
+          setEditingProject(null);
+          setProjectModalOpen(true);
+        }}
+      />
+
+      <MobileProjectSheet
+        isOpen={projectSheetOpen}
+        user={user}
+        projects={projects}
+        activeProjectId={activeProjectId}
+        aiSettings={aiSettings}
+        onClose={() => setProjectSheetOpen(false)}
+        onSelectProject={(id) => {
+          setActiveProjectId(id);
+          if (id) setActiveTab('ringkasan');
+        }}
+        onCreateProject={() => {
+          setEditingProject(null);
+          setProjectModalOpen(true);
+        }}
+        onOpenAiSettings={() => setAiSettingsOpen(true)}
+        onSignOut={() => signOut(auth)}
+        onInstalled={() => showToast('BenihLab berhasil dipasang ke perangkat.')}
+      />
+
+      <OfflineIndicator />
+
       {/* Subtle Toast Notification */}
       {toastMsg && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 flex items-center gap-2 bg-[#18221B] text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg no-print"
+          className="fixed bottom-20 lg:bottom-5 right-4 lg:right-5 left-4 sm:left-auto z-50 flex items-center gap-2 bg-[#18221B] text-white text-xs font-medium px-4 py-3 rounded-xl lg:rounded-lg shadow-lg no-print"
         >
           <CheckCircle2 className="w-4 h-4 text-[#4ADE80] shrink-0" />
           <span>{toastMsg}</span>

@@ -1,5 +1,14 @@
 import { useMemo, useState } from 'react';
-import { Camera, Download, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Camera,
+  Download,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import type { BudgetItem, Project, Transaction, TransactionKind } from '../types';
 import { formatDateID, formatIDR, formatNumber } from '../lib/calculations';
 import { CATEGORIES, getCategoryLabel } from '../lib/presets';
@@ -201,88 +210,167 @@ export function LedgerView({
         </div>
       </div>
 
-      {/* High-Density Ledger Table */}
+      {/* High-Density Ledger Table (Desktop) & Interactive Tap List (Mobile) */}
       <div className="bg-white border border-[#E2E8DF] rounded-xl overflow-hidden">
         {filtered.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#E2E8DF] bg-[#F8FAF7] text-[11px] font-semibold text-[#526357]">
-                  <th className="py-2.5 px-4">Tanggal</th>
-                  <th className="py-2.5 px-4">Keterangan &amp; Catatan</th>
-                  <th className="py-2.5 px-4">Kategori</th>
-                  <th className="py-2.5 px-4 text-right">Volume</th>
-                  <th className="py-2.5 px-4 text-right">Harga Satuan</th>
-                  <th className="py-2.5 px-4 text-right">Total</th>
-                  {!isLocked && <th className="py-2.5 px-4 text-right no-print">Aksi</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EFF4EE] text-sm">
-                {filtered.map((tx) => (
-                  <tr key={tx.id} className="hover:bg-[#F8FAF7] transition-colors">
-                    <td className="py-3 px-4 font-mono-num text-xs text-[#526357] whitespace-nowrap align-top">
-                      {formatDateID(tx.date)}
-                    </td>
-                    <td className="py-3 px-4 align-top">
-                      <p className="text-sm font-medium text-[#18221B]">{tx.title}</p>
-                      {tx.notes && (
-                        <p className="text-xs text-[#526357] mt-0.5 line-clamp-1">{tx.notes}</p>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[#526357] whitespace-nowrap align-top">
-                      <span>{getCategoryLabel(tx.category)}</span>
-                      <span className="mx-1.5 text-[#CBD5CE]" aria-hidden="true">·</span>
-                      <span
-                        className={
-                          tx.kind === 'pemasukan'
-                            ? 'text-[#15803D] font-medium'
-                            : 'text-[#526357]'
-                        }
-                      >
-                        {tx.kind === 'pemasukan' ? 'Masuk' : 'Keluar'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono-num text-xs text-[#526357] whitespace-nowrap align-top">
-                      {tx.quantity > 0 ? `${formatNumber(tx.quantity, 1)} ${tx.unit}` : '-'}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono-num text-xs text-[#526357] whitespace-nowrap align-top">
-                      {tx.unitPrice > 0 ? formatIDR(tx.unitPrice) : '-'}
-                    </td>
-                    <td
-                      className={`py-3 px-4 text-right font-mono-num text-sm font-semibold whitespace-nowrap align-top ${
-                        tx.kind === 'pemasukan' ? 'text-[#15803D]' : 'text-[#18221B]'
-                      }`}
+          <>
+            {/* Mobile Interactive Tap List */}
+            <div className="md:hidden divide-y divide-[#EFF4EE]">
+              {filtered.map((tx) => {
+                const isIncome = tx.kind === 'pemasukan';
+                return (
+                  <div
+                    key={tx.id}
+                    className="flex items-center gap-3 px-4 py-3.5 min-h-[68px] active:bg-[#F8FAF7] transition-colors"
+                  >
+                    <button
+                      type="button"
+                      disabled={isLocked}
+                      onClick={() => !isLocked && onEditTx(tx)}
+                      className="flex items-center gap-3 flex-1 min-w-0 text-left disabled:cursor-default"
                     >
-                      {tx.kind === 'pemasukan' ? '+' : '-'} {formatIDR(tx.amount)}
-                    </td>
-                    {!isLocked && (
-                      <td className="py-3 px-4 text-right whitespace-nowrap align-top no-print">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => onEditTx(tx)}
-                            className="p-1.5 text-[#526357] hover:text-[#18221B] hover:bg-[#EFF4EE] rounded-md transition-colors"
-                            aria-label="Edit transaksi"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={deletingId === tx.id}
-                            onClick={() => handleDelete(tx.id)}
-                            className="p-1.5 text-[#526357] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors disabled:opacity-50"
-                            aria-label="Hapus transaksi"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          isIncome
+                            ? 'bg-[#EFF6F1] text-[#15803D]'
+                            : 'bg-[#F1F5F0] text-[#526357]'
+                        }`}
+                      >
+                        {isIncome ? (
+                          <ArrowDownLeft className="w-4 h-4" />
+                        ) : (
+                          <ArrowUpRight className="w-4 h-4" />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-[#18221B] truncate">
+                          {tx.title}
+                        </p>
+                        <div className="flex items-center gap-1.5 text-[11px] text-[#526357] mt-0.5 truncate">
+                          <span>{getCategoryLabel(tx.category)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-num">{formatDateID(tx.date)}</span>
+                          {tx.quantity > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono-num">
+                                {formatNumber(tx.quantity, 1)} {tx.unit}
+                              </span>
+                            </>
+                          )}
                         </div>
-                      </td>
+                      </div>
+
+                      <div className="text-right shrink-0 pl-1">
+                        <p
+                          className={`font-mono-num text-sm font-bold whitespace-nowrap ${
+                            isIncome ? 'text-[#15803D]' : 'text-[#18221B]'
+                          }`}
+                        >
+                          {isIncome ? '+' : '-'}
+                          {formatIDR(tx.amount)}
+                        </p>
+                      </div>
+                    </button>
+
+                    {!isLocked && (
+                      <button
+                        type="button"
+                        disabled={deletingId === tx.id}
+                        onClick={() => handleDelete(tx.id)}
+                        className="min-w-[40px] min-h-[40px] flex items-center justify-center -mr-1.5 text-[#526357] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-xl transition-colors disabled:opacity-50 shrink-0 no-print"
+                        aria-label="Hapus transaksi"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop High-Density Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E2E8DF] bg-[#F8FAF7] text-[11px] font-semibold text-[#526357]">
+                    <th className="py-2.5 px-4">Tanggal</th>
+                    <th className="py-2.5 px-4">Keterangan &amp; Catatan</th>
+                    <th className="py-2.5 px-4">Kategori</th>
+                    <th className="py-2.5 px-4 text-right">Volume</th>
+                    <th className="py-2.5 px-4 text-right">Harga Satuan</th>
+                    <th className="py-2.5 px-4 text-right">Total</th>
+                    {!isLocked && <th className="py-2.5 px-4 text-right no-print">Aksi</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#EFF4EE] text-sm">
+                  {filtered.map((tx) => (
+                    <tr key={tx.id} className="hover:bg-[#F8FAF7] transition-colors">
+                      <td className="py-3 px-4 font-mono-num text-xs text-[#526357] whitespace-nowrap align-top">
+                        {formatDateID(tx.date)}
+                      </td>
+                      <td className="py-3 px-4 align-top">
+                        <p className="text-sm font-medium text-[#18221B]">{tx.title}</p>
+                        {tx.notes && (
+                          <p className="text-xs text-[#526357] mt-0.5 line-clamp-1">{tx.notes}</p>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[#526357] whitespace-nowrap align-top">
+                        <span>{getCategoryLabel(tx.category)}</span>
+                        <span className="mx-1.5 text-[#CBD5CE]" aria-hidden="true">·</span>
+                        <span
+                          className={
+                            tx.kind === 'pemasukan'
+                              ? 'text-[#15803D] font-medium'
+                              : 'text-[#526357]'
+                          }
+                        >
+                          {tx.kind === 'pemasukan' ? 'Masuk' : 'Keluar'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num text-xs text-[#526357] whitespace-nowrap align-top">
+                        {tx.quantity > 0 ? `${formatNumber(tx.quantity, 1)} ${tx.unit}` : '-'}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono-num text-xs text-[#526357] whitespace-nowrap align-top">
+                        {tx.unitPrice > 0 ? formatIDR(tx.unitPrice) : '-'}
+                      </td>
+                      <td
+                        className={`py-3 px-4 text-right font-mono-num text-sm font-semibold whitespace-nowrap align-top ${
+                          tx.kind === 'pemasukan' ? 'text-[#15803D]' : 'text-[#18221B]'
+                        }`}
+                      >
+                        {tx.kind === 'pemasukan' ? '+' : '-'} {formatIDR(tx.amount)}
+                      </td>
+                      {!isLocked && (
+                        <td className="py-3 px-4 text-right whitespace-nowrap align-top no-print">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => onEditTx(tx)}
+                              className="p-1.5 text-[#526357] hover:text-[#18221B] hover:bg-[#EFF4EE] rounded-md transition-colors"
+                              aria-label="Edit transaksi"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={deletingId === tx.id}
+                              onClick={() => handleDelete(tx.id)}
+                              className="p-1.5 text-[#526357] hover:text-[#B91C1C] hover:bg-[#FEF2F2] rounded-md transition-colors disabled:opacity-50"
+                              aria-label="Hapus transaksi"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         ) : (
           <div className="px-6 py-14 text-center space-y-2">
             <p className="text-sm font-semibold text-[#18221B]">

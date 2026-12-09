@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
 import { ArrowRight, CheckCircle2, Sprout } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
+import { PWAInstallButton } from './PWAInstallButton';
 
 const HERO_IMAGE_PATH = '/src/assets/images/hero_agraria_field_1796720013669.jpg';
 const LOGO_IMAGE_PATH = '/src/assets/images/logo_benihlab_1796780856249.jpg';
@@ -126,15 +127,18 @@ export function SignInScreen() {
           </div>
 
           <div className="pt-2 space-y-3">
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              disabled={signingIn}
-              className="inline-flex items-center justify-center gap-3 px-6 py-3 text-sm font-semibold text-white bg-[#1B5E3A] hover:bg-[#14472C] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
-            >
-              <span>{signingIn ? 'Menghubungkan ke Google...' : 'Mulai dengan Akun Google'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={signingIn}
+                className="inline-flex items-center justify-center gap-3 px-6 py-3 text-sm font-semibold text-white bg-[#1B5E3A] hover:bg-[#14472C] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <span>{signingIn ? 'Menghubungkan ke Google...' : 'Mulai dengan Akun Google'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <PWAInstallButton variant="compact" />
+            </div>
             <p className="text-xs text-[#526357]">
               Data proyek Anda tersimpan pribadi dan terenkripsi per akun di Cloud Firestore.
             </p>
