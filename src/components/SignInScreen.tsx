@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
 import { ArrowRight, CheckCircle2, Sprout } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
-import { PWAInstallButton } from './PWAInstallButton';
+import { MobilePWAInstallBanner, PWAInstallButton } from './PWAInstallButton';
 
 const HERO_IMAGE_PATH = '/src/assets/images/hero_agraria_field_1796720013669.jpg';
 const LOGO_IMAGE_PATH = '/src/assets/images/logo_benihlab_1796780856249.jpg';
@@ -75,6 +75,7 @@ export function SignInScreen() {
       {/* Main 2-column split with items-stretch */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-6 py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
         <div className="lg:col-span-7 flex flex-col justify-between py-2 space-y-8">
+          <MobilePWAInstallBanner />
           <div className="space-y-5">
             <p className="text-sm font-medium text-[#1B5E3A]">
               Buku Modal Pertanian &amp; Strategi Profitabilitas
@@ -137,7 +138,9 @@ export function SignInScreen() {
                 <span>{signingIn ? 'Menghubungkan ke Google...' : 'Mulai dengan Akun Google'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
-              <PWAInstallButton variant="compact" />
+              <div className="hidden lg:block">
+                <PWAInstallButton variant="compact" />
+              </div>
             </div>
             <p className="text-xs text-[#526357]">
               Data proyek Anda tersimpan pribadi dan terenkripsi per akun di Cloud Firestore.
