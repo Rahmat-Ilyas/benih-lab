@@ -4,6 +4,7 @@
     "rules": "firestore.rules"
   },
   "hosting": {
+    "target": "benih-lab",
     "public": "dist",
     "ignore": [
       "firebase.json",

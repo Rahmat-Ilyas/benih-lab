@@ -1,5 +1,14 @@
 {
   "projects": {
     "default": "gen-lang-client-0013956478"
+  },
+  "targets": {
+    "gen-lang-client-0013956478": {
+      "hosting": {
+        "benih-lab": [
+          "benih-lab"
+        ]
+      }
+    }
   }
 }
