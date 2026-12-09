@@ -64,6 +64,7 @@ export function AiSettingsModal({ uid, onClose, onSaved }: AiSettingsModalProps)
   const activeModel = normalizeAiModel(provider, model);
   const draftKey = apiKey.trim();
   const hasStoredKey = Boolean(credentials[provider]);
+  const credentialsAvailable = !isLoading && !statusError;
 
   function changeProvider(next: AiProviderId) {
     if (next === provider) return;
@@ -79,7 +80,7 @@ export function AiSettingsModal({ uid, onClose, onSaved }: AiSettingsModalProps)
   }
 
   async function handleTestConnection() {
-    if (busy || !activeModel) return;
+    if (busy || !activeModel || !credentialsAvailable) return;
     setBusy('test');
     setFeedback(null);
     try {
@@ -94,7 +95,7 @@ export function AiSettingsModal({ uid, onClose, onSaved }: AiSettingsModalProps)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !activeModel) return;
+    if (busy || !activeModel || (draftKey && !credentialsAvailable)) return;
     setBusy('save');
     setFeedback(null);
     try {
@@ -111,7 +112,7 @@ export function AiSettingsModal({ uid, onClose, onSaved }: AiSettingsModalProps)
   }
 
   async function handleDelete() {
-    if (busy) return;
+    if (busy || !credentialsAvailable) return;
     setBusy('delete');
     setFeedback(null);
     try {
@@ -195,7 +196,7 @@ export function AiSettingsModal({ uid, onClose, onSaved }: AiSettingsModalProps)
             </div>
           )}
 
-          <fieldset disabled={busy !== null} className="min-w-0 space-y-2">
+          <fieldset disabled={busy !== null || !credentialsAvailable} className="min-w-0 space-y-2">
             <label htmlFor="ai-api-key" className="block text-xs font-semibold text-[#18221B]">
               API key {activeProvider.label}
             </label>
@@ -289,7 +290,7 @@ export function AiSettingsModal({ uid, onClose, onSaved }: AiSettingsModalProps)
           <div className="flex flex-wrap justify-between gap-2.5 pt-3 border-t border-[#E2E8DF]">
             <button
               type="button"
-              disabled={busy !== null || !activeModel || (!draftKey && !hasStoredKey)}
+              disabled={busy !== null || !activeModel || !credentialsAvailable || (!draftKey && !hasStoredKey)}
               onClick={handleTestConnection}
               className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold text-[#1B5E3A] bg-[#EFF6F1] hover:bg-[#E1EFE5] border border-[#CBE0D1] disabled:opacity-60 rounded-lg"
             >
@@ -299,7 +300,7 @@ export function AiSettingsModal({ uid, onClose, onSaved }: AiSettingsModalProps)
 
             <button
               type="submit"
-              disabled={busy !== null || !activeModel}
+              disabled={busy !== null || !activeModel || Boolean(draftKey && !credentialsAvailable)}
               className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-[#1B5E3A] hover:bg-[#14472C] disabled:opacity-60 rounded-lg"
             >
               {busy === 'save' ? 'Menyimpan…' : 'Simpan Pengaturan'}
